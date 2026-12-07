@@ -15,19 +15,19 @@
     "vendor-licenses": "node scripts/vendor-licenses.mjs"
   },
   "dependencies": {
-    "@astrojs/starlight": "0.43.1",
+    "@astrojs/starlight": "0.43.2",
     "@fontsource-variable/dm-sans": "5.3.0",
     "@fontsource/dm-mono": "5.3.0",
-    "astro": "7.4.12",
-    "sharp": "0.35.5"
+    "astro": "7.4.13",
+    "sharp": "0.35.6"
   },
   "engines": {
     "node": ">=26"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "pyodide": "314.0.8",
-    "typescript": "6.0.3"
+    "typescript": "7.0.2"
   }
 }
