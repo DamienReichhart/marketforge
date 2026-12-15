@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 from marketforge.config.model_params import (
     AnomalyConfig,
+    DailyVolatilityParams,
     GARCHParams,
     RegimeParams,
     SpreadParams,
@@ -26,20 +27,23 @@ from marketforge.config.model_params import (
 from marketforge.domain.markets import MarketType
 from marketforge.domain.regimes import RegimeType
 
-# Trend of a spell of each regime, in units of its volatility (see RegimeParams),
-# solved per market so that, once centred (the catalog drift is the long-run
-# drift), each label means what it says: a spell of trend_down or a crash
-# falls a quarter of its own standard deviation on average, range is flat,
-# and trend_up rises by what offsets them (about 0.75, 0.5 in forex, whose
-# crashes are rarer): markets climb slowly and fall fast. Trends must stay
-# weak: at (1.0, -1.4, 0, -0.3, -1.5) they added 0.5-1 times the diffusion's
-# variance at a day and 3-6 times at a year, so a coin with a 55% volatility
-# moved 1.6 a year and drifted to zero (ADR 0018). Now they add about 2-6%
-# at a day and 13-30% at a year: the mild momentum of real markets.
+# Trend of a spell of each regime, in units of its volatility (see RegimeParams):
+# a spell of trend_down falls 0.55 of its own standard deviation on average, a
+# crash 0.9, range and high_vol are flat, and trend_up's strength is solved per
+# market so that centring (the catalog drift is the long-run drift) moves no
+# regime: each label means what it says. A quarter of a standard deviation was
+# too weak: a third of the trend_down spells and two in five crashes rose;
+# 0.45 still let two in five trend_down spells rise (the shocks' heavy tails
+# and the ramp in of each spell cost what a normal model promises).
+# Trends must stay weak: at (1.0, -1.4, 0, -0.3, -1.5) they added 0.5-1 times
+# the diffusion's variance at a day and 3-6 times at a year, so a coin with a
+# 55% volatility moved 1.6 a year and drifted to zero (ADR 0018). Here a
+# year's variance is 0.9-1.4 times 252 days' (US indices since 1990: 1.3;
+# the Fed's majors: 0.9-1.0): the mild momentum of real markets.
 TREND_STRENGTH = {
-    MarketType.CRYPTO: (0.67, -0.23, 0.0, -0.045, -0.23),
-    MarketType.FOREX: (0.44, -0.22, 0.0, -0.044, -0.22),
-    MarketType.STOCKS: (0.68, -0.23, 0.0, -0.045, -0.23),
+    MarketType.CRYPTO: (0.474, -0.55, 0.0, 0.0, -0.9),
+    MarketType.FOREX: (0.626, -0.55, 0.0, 0.0, -0.9),
+    MarketType.STOCKS: (0.425, -0.55, 0.0, 0.0, -0.9),
 }
 
 
@@ -92,12 +96,14 @@ class MarketDefaults:
     # revert slightly (lag-1 autocorrelation about -k^2 / (1 + 2 k^2)) and
     # minute correlations are lower than daily ones (the Epps effect).
     microstructure_noise: float = 0.0
-    # Slow volatility: each factor's log volatility wanders as a daily AR(1)
-    # with this stationary standard deviation and half-life (days), on top of
-    # GARCH (minutes to hours) and the regimes (hours to days), so a decade
-    # has calm and turbulent years. Its mean square is 1: the catalog's
-    # volatility is kept.
-    slow_volatility: float = 0.25
+    # The market's daily volatility, shared by its instruments, which reacts
+    # to the market's own days (DailyVolatilityParams). None: no such layer.
+    daily_volatility: DailyVolatilityParams | None = None
+    # Slow volatility of each factor of its own: its log volatility wanders
+    # as a daily AR(1) with this stationary standard deviation and half-life
+    # (days), so that names do not all have their calm and turbulent years
+    # together. Its mean square is 1: the catalog's volatility is kept.
+    slow_volatility: float = 0.15
     slow_volatility_days: float = 60.0
 
 
@@ -106,11 +112,11 @@ CRYPTO_DEFAULTS = MarketDefaults(
     garch_params=GARCHParams(alpha=0.03, beta=0.84, gamma=0.16),
     regime_params=RegimeParams(
         transition_matrix=(
-            (0.80, 0.05, 0.10, 0.04, 0.01),
-            (0.05, 0.80, 0.10, 0.04, 0.01),
-            (0.12, 0.12, 0.65, 0.09, 0.02),
-            (0.06, 0.10, 0.14, 0.62, 0.08),
-            (0.08, 0.08, 0.12, 0.32, 0.40),
+            (0.85, 0.04, 0.07, 0.0395, 0.0005),
+            (0.08, 0.74, 0.10, 0.079, 0.001),
+            (0.16, 0.10, 0.65, 0.0895, 0.0005),
+            (0.08, 0.10, 0.16, 0.658, 0.002),
+            (0.06, 0.01, 0.02, 0.03, 0.88),
         ),
         trend_strength=TREND_STRENGTH[MarketType.CRYPTO],
         volatility_multipliers=(0.9, 0.9, 0.7, 1.8, 3.0),
@@ -153,6 +159,11 @@ CRYPTO_DEFAULTS = MarketDefaults(
         noise=0.05,
     ),
     intrabar_volatility_ratio=0.62,
+    # Binance BTC and ETH daily since 2017: |r| autocorrelation 0.15 at a
+    # day, 0.12 at a week, 0.06 at a month; leverage over days only -0.04.
+    daily_volatility=DailyVolatilityParams(
+        half_life_days=30.0, response=0.03, leverage=0.025, noise=0.035
+    ),
 )
 
 
@@ -165,14 +176,18 @@ FOREX_DEFAULTS = MarketDefaults(
     garch_params=GARCHParams(alpha=0.03, beta=0.91, gamma=0.08),
     regime_params=RegimeParams(
         transition_matrix=(
-            (0.88, 0.02, 0.08, 0.02, 0.00),
-            (0.02, 0.88, 0.08, 0.02, 0.00),
-            (0.08, 0.08, 0.78, 0.06, 0.00),
-            (0.04, 0.08, 0.18, 0.68, 0.02),
-            (0.10, 0.10, 0.20, 0.40, 0.20),
+            (0.88, 0.02, 0.08, 0.0198, 0.0002),
+            (0.02, 0.88, 0.08, 0.0198, 0.0002),
+            (0.08, 0.08, 0.78, 0.0598, 0.0002),
+            (0.06, 0.06, 0.18, 0.698, 0.002),
+            (0.05, 0.05, 0.03, 0.037, 0.833),
         ),
         trend_strength=TREND_STRENGTH[MarketType.FOREX],
-        volatility_multipliers=(0.7, 0.7, 0.5, 1.8, 3.0),
+        # Close together: a market's calm and turbulent months are the daily
+        # volatility's (below), which lasts. Levels as far apart as 0.5 and
+        # 1.8 changed every few days, and made daily tails twice as heavy as
+        # the majors' (excess kurtosis 5.7 against 1.5-3.7).
+        volatility_multipliers=(0.95, 0.95, 0.85, 1.25, 2.0),
         initial_regime=RegimeType.RANGE,
         # Provisional (no real FX m1 reference yet): trends last ~2.8 days.
         minutes_per_step=480,
@@ -198,6 +213,13 @@ FOREX_DEFAULTS = MarketDefaults(
     ),
     intrabar_volatility_ratio=0.7,  # provisional
     integer_volume=True,  # tick volume
+    # The Fed's noon rates of six majors since 1990: calm and turbulent
+    # months that last (|r| autocorrelation 0.09 at a day, a week and still
+    # 0.065 at a month; the volatility of monthly volatility 0.27-0.36), but
+    # nearly no leverage over days (-0.04 to 0.00), and thin daily tails.
+    daily_volatility=DailyVolatilityParams(
+        half_life_days=90.0, response=0.01, leverage=0.0, noise=0.04
+    ),
     # Weekend (2880 min) gap ~ sqrt(80) ~ 9 open-minute stds: ~10 pips std
     # on EURUSD, with Student-t tails for the occasional 50-pip gap.
     closure_variance_scale=1.5,
@@ -217,16 +239,20 @@ STOCKS_DEFAULTS = MarketDefaults(
     garch_params=GARCHParams(alpha=0.05, beta=0.88, gamma=0.08),
     regime_params=RegimeParams(
         transition_matrix=(
-            (0.85, 0.03, 0.08, 0.03, 0.01),
-            (0.03, 0.85, 0.08, 0.03, 0.01),
-            (0.10, 0.10, 0.70, 0.08, 0.02),
-            (0.05, 0.10, 0.15, 0.65, 0.05),
-            (0.05, 0.05, 0.10, 0.30, 0.50),
+            (0.89, 0.02, 0.06, 0.0297, 0.0003),
+            (0.07, 0.78, 0.08, 0.0685, 0.0015),
+            (0.14, 0.08, 0.70, 0.0797, 0.0003),
+            (0.07, 0.10, 0.15, 0.675, 0.005),
+            (0.08, 0.01, 0.02, 0.044, 0.846),
         ),
         trend_strength=TREND_STRENGTH[MarketType.STOCKS],
         # A crash is the most volatile regime, as in every market (3.x had it
         # calmer than high_volatility, 1.5 against 1.8).
-        volatility_multipliers=(0.8, 0.8, 0.6, 1.8, 2.6),
+        # Close together, as in forex: the stock market's turbulent months are
+        # its daily volatility's, which falls raise (below). With 0.6 to 1.8
+        # every few days, the volatility of monthly volatility was 0.50 and
+        # most of it unrelated to what the market had done.
+        volatility_multipliers=(0.95, 0.95, 0.85, 1.25, 2.2),
         initial_regime=RegimeType.RANGE,
         # Provisional (no real equity m1 reference yet): trends last ~4
         # sessions, crashes ~1 session.
@@ -254,6 +280,14 @@ STOCKS_DEFAULTS = MarketDefaults(
     ),
     intrabar_volatility_ratio=0.7,  # provisional
     integer_volume=True,  # whole shares
+    # US indices since 1990: |r| autocorrelation 0.19 at a day, 0.23 at a
+    # week and 0.11 at a month, and falls raise volatility for days (leverage
+    # -0.10 to -0.12 over five days): what makes 2008 and 2020 last months.
+    # Falls alone drive it: a symmetric response made the day after any big
+    # move too turbulent (|r| autocorrelation 0.3 at a day) for what it added.
+    daily_volatility=DailyVolatilityParams(
+        half_life_days=60.0, response=0.0, leverage=0.08, noise=0.02
+    ),
     # Overnight (1050 min) variance ~ 0.3 of a 390-minute session; a weekend
     # adds ~40% more, in line with empirical overnight/weekend ratios.
     closure_variance_scale=20.0,

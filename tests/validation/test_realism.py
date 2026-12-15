@@ -127,9 +127,10 @@ def test_forex_trends_move_pairs_with_their_correlation():
 
 @pytest.mark.parametrize(("symbol", "seed"), [("AAPL", 3), ("BTCUSD", 2), ("EURUSD", 4)])
 def test_crashes_are_the_most_volatile_regime(symbol, seed):
+    # Crashes are rare (one or two a year): two years hold too few to say.
     frame = mf.generate(
         symbol,
-        start="2022-01-01",
+        start="2016-01-01",
         end="2024-01-01",
         seed=seed,
         timeframes="m5",
@@ -159,9 +160,9 @@ def test_correlations_rise_in_a_crash(pair, seed):
     assert abs(by_regime["crash"]) > abs(by_regime["range"]) + 0.1
 
 
-# Stocks trade 390 minutes a day: three months give as many big minutes as one of crypto.
+# Stocks trade 390 minutes a day: four months give as many big minutes as one of crypto.
 @pytest.mark.parametrize(
-    ("symbol", "seed", "end"), [("BTCUSD", 1, "2024-02-01"), ("AAPL", 2, "2024-04-01")]
+    ("symbol", "seed", "end"), [("BTCUSD", 1, "2024-02-01"), ("AAPL", 2, "2024-05-01")]
 )
 def test_big_moves_have_wicks(symbol, seed, end):
     # Real minutes that move a lot also retrace: their range exceeds their body
@@ -222,3 +223,18 @@ def test_forex_thins_out_on_friday_afternoon():
         r[afternoon & (ny.day_of_week == 4)].median()
         < 0.85 * r[afternoon & (ny.day_of_week == 2)].median()
     )
+
+
+def test_index_cfds_track_the_simulated_stock_market():
+    # The S&P CFD and the stocks share their common move, their regime, their
+    # stress and their daily volatility: at each NYSE close it follows a basket
+    # of large caps (5.0: correlated 0.5).
+    span = {"start": "2023-01-01", "end": "2024-01-01", "seed": 7, "timeframes": "m5"}
+    stocks = mf.generate(list(mf.instruments("stocks").index[:20]), **span)
+    spx = mf.generate("SPXUSD", **span)["SPXUSD"]["m5"]
+    closes = np.log(stocks.panel("close", "m5"))
+    last = closes.groupby(closes.index.tz_convert("America/New_York").date).tail(1)
+    basket = last.diff().mean(axis=1)
+    index = np.log(spx["close"]).reindex(last.index).diff()
+    joint = pd.DataFrame({"basket": basket, "index": index}).dropna()
+    assert joint.corr().iloc[0, 1] > 0.7

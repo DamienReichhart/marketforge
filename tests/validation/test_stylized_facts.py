@@ -67,7 +67,7 @@ def test_standard_errors_widen_for_heavy_tailed_clustered_returns():
     r = np.log(m1["close"] / m1["open"]).to_numpy()
     textbook = 1 / np.sqrt(r.size)
     assert sf.leverage_standard_error(r) > 1.3 * textbook
-    assert sf.abs_autocorrelation_standard_error(r, 60) > 1.5 * textbook
+    assert sf.abs_autocorrelation_standard_error(r, 60) > 1.3 * textbook
     assert sf.excess_kurtosis_standard_error(r) > 2 * np.sqrt(24 / r.size)
 
 

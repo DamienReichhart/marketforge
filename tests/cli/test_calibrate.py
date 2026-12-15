@@ -26,9 +26,13 @@ def test_calibrate_writes_an_override_file_that_reproduces_the_data(real, tmp_pa
     catalog = mf.instruments("crypto")
     for symbol in ("BTCUSD", "ETHUSD"):
         fitted = doc[symbol]
-        assert fitted["volatility"] == pytest.approx(catalog.loc[symbol, "volatility"], rel=0.25)
-        # 120 days of one seed: the regimes, and the world, move the mean volume.
-        assert fitted["volume_base"] == pytest.approx(catalog.loc[symbol, "volume_base"], rel=0.2)
+        # Four months of one seed: calm and turbulent months, as in real
+        # markets, put a coin's realised volatility at 0.7 to 1.4 times its
+        # catalog volatility (BTCUSD over ten seeds).
+        assert fitted["volatility"] == pytest.approx(catalog.loc[symbol, "volatility"], rel=0.4)
+        # 120 days of one seed: the regimes, the world and the calm or turbulent
+        # months move the mean volume (BTCUSD: 0.67 to 1.04 of its catalog value).
+        assert fitted["volume_base"] == pytest.approx(catalog.loc[symbol, "volume_base"], rel=0.3)
     assert doc["ETHUSD"]["correlations"]["BTCUSD"] == pytest.approx(0.88, abs=0.1)
     # The file is a valid override: generation uses it.
     data = mf.generate("BTCUSD", start="2024-06-01", days=1, seed=1, overrides=out)

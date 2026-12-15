@@ -147,6 +147,48 @@ class RegimeParams:
 
 
 @dataclass(frozen=True)
+class DailyVolatilityParams:
+    """
+    A market's daily volatility: one log volatility x per trading day,
+    shared by every instrument of the market, as a daily EGARCH(1,1):
+
+        x' = phi * x + response * (|S| - E|S|) - leverage * S + noise * eta
+
+    where S is the market's day along its main factor in units of its
+    standard deviation (shocks, gaps and trend; see the simulator) and eta a
+    standard normal. phi = 0.5 ** (1 / half_life_days). Volatility is
+    multiplied by exp(x - c), with c fixed so that its mean square is 1: the
+    catalog's volatility is kept. On top of the minute GARCH (minutes to
+    hours) and the regimes (hours to days), it gives weeks and months of calm
+    or turbulence that every instrument of the market shares, and the
+    leverage effect over days: a falling market grows more volatile for weeks.
+
+    Attributes:
+        half_life_days: Half-life of a deviation of x, in trading days.
+        response: Response to the size of the day's move.
+        leverage: Response to its direction (positive: falls raise volatility).
+        noise: Standard deviation of the part of each day's change that is
+            not the market's move.
+    """
+
+    half_life_days: float = 30.0
+    response: float = 0.0
+    leverage: float = 0.0
+    noise: float = 0.0
+
+    def __post_init__(self) -> None:
+        if self.half_life_days <= 0:
+            raise ValueError(f"half_life_days must be positive, got {self.half_life_days}")
+        for name in ("response", "noise"):
+            if getattr(self, name) < 0:
+                raise ValueError(f"{name} must be non-negative, got {getattr(self, name)}")
+
+    @property
+    def persistence(self) -> float:
+        return float(0.5 ** (1.0 / self.half_life_days))
+
+
+@dataclass(frozen=True)
 class VolumeParams:
     """
     Log-volume AR(1) parameters:
