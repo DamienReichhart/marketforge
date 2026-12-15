@@ -87,6 +87,10 @@ _Avoid_: random state, salt
 The standardized random innovation that drives one minute of one anchor series.
 _Avoid_: noise, innovation (in user-facing text), epsilon
 
+**Jump**:
+A rare minute of one coin that moves ten or twenty times as far as usual, part of its volatility and not an anomaly.
+_Avoid_: spike (an anomaly), crash (a regime), gap (a closure's move)
+
 **Regime**:
 The market-wide hidden state (trend up, trend down, range, high volatility, crash) that sets the trend and scales the volatility of every instrument of a market at once. A trend moves the market's main factor: all coins, all stocks, or the dollar. Each market has its own regime; the macro state only shifts the odds of the next one.
 _Avoid_: phase, mode, state

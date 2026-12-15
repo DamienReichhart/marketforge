@@ -7,7 +7,7 @@ A **market** is a family of instruments that share one trading calendar, one reg
 
 | Market | Instruments | Hours | Volume unit | Notes |
 | --- | --- | --- | --- | --- |
-| crypto | 53 (BTCUSD, ETHUSD, SOLUSD, ...) | 24/7 | Base asset (BTC for BTCUSD) | Heaviest tails (Student-t, 6 degrees of freedom). Activity peaks at the US open; weekends are quieter. Calibrated on real Binance `m1` data. |
+| crypto | 53 (BTCUSD, ETHUSD, SOLUSD, ...) | 24/7 | Base asset (BTC for BTCUSD) | Heaviest tails (Student-t, 6 degrees of freedom). Activity peaks at the US open, on New York time; weekends are quieter. Calibrated on real Binance `m1` data. |
 | forex | 81: majors, crosses, exotics, metals (XAUUSD), index and oil CFDs | Sunday 17:00 to Friday 17:00 New York | Ticks per minute (integers) | 41 anchor pairs are simulated and 40 crosses derived. Weekend gaps. |
 | stocks | 74 US large caps (AAPL, MSFT, NVDA, JPM, ...) | NYSE session, holidays, early closes | Shares | Overnight and weekend gaps. U-shaped intraday volatility and volume. |
 

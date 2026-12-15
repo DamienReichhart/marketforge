@@ -238,3 +238,35 @@ def test_index_cfds_track_the_simulated_stock_market():
     index = np.log(spx["close"]).reindex(last.index).diff()
     joint = pd.DataFrame({"basket": basket, "index": index}).dropna()
     assert joint.corr().iloc[0, 1] > 0.7
+
+
+@pytest.mark.parametrize("seed", [1, 2])
+def test_coins_have_rare_big_minutes_and_quiet_ones(seed):
+    # Binance, February 2024: a fortnight of a coin holds about a fifth of its
+    # minute variance in its 0.1% largest minutes (5.0: 0.06-0.10 for the
+    # median of these six over eight seeds), and XRP, on a tick of 1.6 basis
+    # points, closes where it opened in 16% of its minutes (5.0: almost never).
+    coins = ["BTCUSD", "ETHUSD", "DOGEUSD", "SOLUSD", "XRPUSD", "LINKUSD"]
+    data = mf.generate(coins, start="2024-02-01", end="2024-02-15", seed=seed)
+    shares = []
+    for coin in coins:
+        m1 = data[coin]["m1"]
+        top = np.sort(np.log(m1["close"] / m1["open"]).to_numpy() ** 2)[::-1]
+        shares.append(top[: top.size // 1000].sum() / top.sum())
+    assert np.median(shares) > 0.1
+    xrp = data["XRPUSD"]["m1"]
+    assert np.mean(xrp["close"] == xrp["open"]) > 0.06
+
+
+def test_crypto_is_quiet_until_new_york_wakes_up():
+    # Binance weekdays, 2021-2024: 10:00-12:00 UTC is about as volatile as
+    # 03:00-05:00 (5.0: twice as volatile), and the hour after the US open
+    # (14:30 UTC in winter) more than twice as volatile as either.
+    bars = mf.generate("BTCUSD", start="2024-01-08", end="2024-03-08", seed=4)["BTCUSD"]["m1"]
+    bars = bars[bars.index.dayofweek < 5]
+    by_minute = _abs_returns_by_minute(bars)
+    asia = by_minute.loc[180:299].mean()
+    europe = by_minute.loc[600:719].mean()
+    us_open = by_minute.loc[870:929].mean()
+    assert europe < 1.3 * asia
+    assert us_open > 1.4 * max(asia, europe)

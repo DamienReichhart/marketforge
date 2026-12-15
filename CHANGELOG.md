@@ -28,6 +28,28 @@ a realism scorecard that says where the model still falls short.
   intraday shape in NYSE hours. At each NYSE close it correlates 0.80 with
   a basket of 20 large caps, against 0.5, and its daily facts are those of
   US indices ([ADR 0021](docs/adr/0021-index-cfds-are-the-stock-market.md)).
+- **Coins jump, rest, and sit on their venue's tick.** About once a day a
+  coin's minute jumps, and 30% of its variance comes in bursts of activity,
+  at the same volatility. SOLUSD, XRPUSD, DOGEUSD, TRXUSD and LINKUSD quote
+  on Binance's tick, and the quote jitter is a third of what it was. Against
+  Binance fortnights, minute excess kurtosis rose from 12 to 35 (the real
+  median), the share of variance in the 0.1% largest minutes from 0.09 to
+  0.14 (0.08-0.43), and minutes that close where they opened from 0.3% to
+  3.8% (1.3-16%). The lag-1 autocorrelation went from -0.027 to -0.007
+  (-0.011 to 0.041). Every minute fact of the scorecard is now within the
+  real interquartile range
+  ([ADR 0022](docs/adr/0022-coins-jump-and-sit-on-their-venue-tick.md)).
+- **Crypto keeps New York's hours.** Its volatility is flat through Asia and
+  Europe and peaks at the US open on New York time, with bursts at the
+  08:30 data and as the UTC day turns. It used to rise from the European
+  morning (1.39 times the average variance at 11:00 UTC, against 0.68 on
+  Binance). Weekends carry about 0.4 of a weekday's variance
+  ([ADR 0023](docs/adr/0023-crypto-keeps-new-york-hours.md)).
+
+### Fixed
+- A spread is never narrower than the instrument's tick: SOLUSD's, LINKUSD's
+  and XRPUSD's sat at 0.2-0.4 of one. Only the `spread` column and the
+  quotes around it change.
 
 ### Added
 - `validate` and `marketforge.validate` check daily (D1) candles against

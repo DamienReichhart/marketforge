@@ -96,6 +96,16 @@ class MarketDefaults:
     # revert slightly (lag-1 autocorrelation about -k^2 / (1 + 2 k^2)) and
     # minute correlations are lower than daily ones (the Epps effect).
     microstructure_noise: float = 0.0
+    # Trading activity of a minute, idiosyncratic: each instrument's minute
+    # variance is multiplied by (1 - w) + w * E with E exponential of mean 1,
+    # so the volatility is kept and a share w of it comes in bursts. Quiet
+    # minutes barely move and busy ones move far (a Laplace mixture at w=1).
+    minute_activity: float = 0.0
+    # Jumps of one instrument's minute: (rate per minute, share of the
+    # variance). A jump minute's variance is multiplied by share / rate times
+    # an exponential draw, the others by 1 - share: rare minutes move ten or
+    # twenty times as far, as real ones do, and the volatility is kept.
+    minute_jumps: tuple[float, float] = (0.0, 0.0)
     # The market's daily volatility, shared by its instruments, which reacts
     # to the market's own days (DailyVolatilityParams). None: no such layer.
     daily_volatility: DailyVolatilityParams | None = None
@@ -105,6 +115,15 @@ class MarketDefaults:
     # together. Its mean square is 1: the catalog's volatility is kept.
     slow_volatility: float = 0.15
     slow_volatility_days: float = 60.0
+
+    def __post_init__(self) -> None:
+        rate, share = self.minute_jumps
+        if not 0.0 <= rate < 1.0 or share < 0.0 or (share > 0.0 and rate == 0.0):
+            raise ValueError(
+                f"minute_jumps must be (rate in [0, 1), share >= 0), got {self.minute_jumps}"
+            )
+        if self.minute_activity < 0.0 or self.minute_activity + share >= 1.0:
+            raise ValueError("minute_activity and the jump share must be >= 0 and sum below 1")
 
 
 CRYPTO_DEFAULTS = MarketDefaults(
@@ -128,7 +147,17 @@ CRYPTO_DEFAULTS = MarketDefaults(
     # Coins move with stocks, more in sell-offs: BTC-S&P daily correlation
     # ~0.2-0.3 in calm years, ~0.4-0.5 in 2022.
     global_coupling=(0.45, 0.65),
-    microstructure_noise=0.15,
+    # Binance klines are trade prices, which bounce off the bid and ask, yet
+    # their minute returns autocorrelate slightly positively (median 0.011):
+    # the mids barely jitter.
+    microstructure_noise=0.05,
+    # Binance m1, Feb 2024 (six coins, two-week windows): minute excess
+    # kurtosis 35 at the median, 0.19 of the variance in the 0.1% largest
+    # minutes, coins' kurtosis spread over a factor two. A jump in one coin's
+    # minute about once a day carries 8% of its variance, and 30% comes in
+    # bursts of activity; volume follows both and clusters a little less.
+    minute_activity=0.3,
+    minute_jumps=(0.001, 0.08),
     anomaly_config=AnomalyConfig(
         spike_probability=0.001,
         spike_magnitude_range=(0.03, 0.15),
@@ -141,7 +170,7 @@ CRYPTO_DEFAULTS = MarketDefaults(
     # produced 20-80 sigma minutes and sample kurtosis in the thousands on some
     # seeds; nu=6 keeps median m1 excess kurtosis ~10 without the blow-ups.
     innovation_nu=6.0,
-    volume_params=VolumeParams(phi=0.45, lam=0.35, kappa=0.4),
+    volume_params=VolumeParams(phi=0.42, lam=0.4, kappa=0.4),
     # Fitted to Binance USDT-futures best bid/ask, Feb 2024 (see
     # validation/reference.py): spreads sit on the tick, which is 0.02 bp of
     # the price for BTC and 1-2 bp for coins under a dollar, and barely move
@@ -160,9 +189,11 @@ CRYPTO_DEFAULTS = MarketDefaults(
     ),
     intrabar_volatility_ratio=0.62,
     # Binance BTC and ETH daily since 2017: |r| autocorrelation 0.15 at a
-    # day, 0.12 at a week, 0.06 at a month; leverage over days only -0.04.
+    # day, 0.12 at a week, 0.06 at a month; leverage over days only -0.04;
+    # a month's volatility varies by 0.39-0.48 in log, which takes the noise:
+    # the response to the day's move is what makes big days cluster.
     daily_volatility=DailyVolatilityParams(
-        half_life_days=30.0, response=0.03, leverage=0.025, noise=0.035
+        half_life_days=30.0, response=0.02, leverage=0.025, noise=0.048
     ),
 )
 

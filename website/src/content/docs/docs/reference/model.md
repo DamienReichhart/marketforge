@@ -29,6 +29,8 @@ Correlated, unit-variance **Student-t shocks** *z*, built as a normal variance m
 
 Crypto shocks have 6 degrees of freedom, the heaviest tails of the three markets.
 
+A coin's minutes also differ in how much trades. 30% of its variance comes in **bursts of activity**, an exponential draw of mean 1 per coin and minute: a quiet minute barely moves, and a busy one moves further. About once a day a coin's minute **jumps**, with 80 times a minute's variance on average; the jumps carry 8% of the variance. The other minutes give that variance up, so the volatility holds. Volume follows both. On Binance, a typical fortnight holds about a fifth of a coin's minute variance in its 0.1% largest minutes. See [ADR 0022](../../adr/0022-coins-jump-and-sit-on-their-venue-tick/).
+
 In high-volatility and crash regimes a common shock is added to every instrument, so **correlations intensify under stress** as they do in real sell-offs. From range to crash, BTC-SAND goes from 0.44 to 0.73, AAPL-XOM from 0.32 to 0.54 and EURUSD-USDCHF from -0.55 to -0.81 (m5 returns, two years). See [ADR 0014](../../adr/0014-correlations-intensify-under-stress/).
 
 ## The world
@@ -51,7 +53,7 @@ Two world-wide inputs, drawn from streams keyed by the seed and the day but not 
 - s<sub>t</sub> is **intraday seasonality**:
   - **Stocks:** the U shape of the session, with first minutes about three times as volatile as midday.
   - **Forex:** the Tokyo, London and New York sessions, each on its own clock, so London's open moves an hour in UTC with British summer time. Add bursts at the London open, at 08:30 New York (US data releases) and at the 16:00 London fix, thinner Friday afternoons and Sunday opens, and thin holidays: about a third of normal activity on 25 December and 1 January, two thirds around them.
-  - **Crypto:** a peak around the US open, quieter weekends, and short bursts at the 00:00, 08:00 and 16:00 UTC funding settlements of perpetual futures.
+  - **Crypto:** flat through the Asian and European hours, then the US day on weekdays, on New York time: a burst at the 08:30 data releases, a peak at the 09:30 open that fades over the afternoon. A burst as the UTC day turns, short bursts at the 00:00, 08:00 and 16:00 UTC funding settlements of perpetual futures, and weekends with about 0.4 of a weekday's variance. It is fitted to seven Binance coins' weekday hours over five months of 2021-2024 ([ADR 0023](../../adr/0023-crypto-keeps-new-york-hours/)).
 
 ## Regimes
 
@@ -87,9 +89,9 @@ A **log-AR(1)** process. Volume rises with the size of the standardized move, wi
 
 ## Quotes and ticks
 
-The published mid jitters around the simulated, efficient price by a share of the minute's volatility (0.25 for stocks and forex, 0.15 for crypto), the **microstructure noise** of real quotes: minute returns revert slightly (AAPL's lag-1 autocorrelation is about -0.04) and minute correlations are lower than daily ones (AAPL-MSFT 0.74 at m1, 0.76 daily: the Epps effect). Each open is still the previous close.
+The published mid jitters around the simulated, efficient price by a share of the minute's volatility (0.25 for stocks and forex, 0.05 for crypto), the **microstructure noise** of real quotes: minute returns revert slightly (AAPL's lag-1 autocorrelation is about -0.04) and minute correlations are lower than daily ones (AAPL-MSFT 0.74 at m1, 0.76 daily: the Epps effect). Each open is still the previous close.
 
-Every price is then a whole number of the instrument's **tick**: a cent for stocks (a hundredth of a cent below $1), and about five significant digits elsewhere (0.00001 on EURUSD, 0.001 on USDJPY, 0.01 on XAUUSD, 0.1 on BTCUSD). `tick_size` in an override file sets it. A forex cross equals the product of its anchors to within the rounding of the three prices.
+Every price is then a whole number of the instrument's **tick**: a cent for stocks (a hundredth of a cent below $1), and about five significant digits elsewhere (0.00001 on EURUSD, 0.001 on USDJPY, 0.01 on XAUUSD, 0.1 on BTCUSD). SOLUSD, XRPUSD, DOGEUSD, TRXUSD and LINKUSD use Binance's coarser ticks, so a quiet minute of XRP closes where it opened about one time in six, as it does there. `tick_size` in an override file sets it. A forex cross equals the product of its anchors to within the rounding of the three prices.
 
 ## Spread
 
