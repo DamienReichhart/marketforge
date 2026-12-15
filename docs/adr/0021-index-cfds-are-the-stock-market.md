@@ -17,6 +17,6 @@ ADR 0016 had SPXUSD follow the stock market's regime but not its shocks: it shar
 ## Consequences
 
 - Every seed's candles change (model revision 3).
-- At each NYSE close, SPXUSD correlates about 0.80 with an equal-weight basket of 20 large caps (2012-2024, three seeds), with a beta of 0.55: the basket is mostly tech, about 1.4 times as volatile, and a whole-market basket correlates 0.93 with it, which bounds what any index can reach. Its daily facts are those of US indices (|r| autocorrelation 0.26, 0.22 and 0.12 at one, five and twenty days; vol of vol 0.42), with leverage about -0.08.
+- At each NYSE close, SPXUSD correlates about 0.83 with an equal-weight basket of 20 large caps (2012-2024, three seeds), with a beta of 0.55: the basket is mostly tech, about 1.4 times as volatile, and a whole-market basket correlates 0.93 with it, which bounds what any index can reach. Its daily facts are those of US indices (|r| autocorrelation 0.26, 0.22 and 0.12 at one, five and twenty days; vol of vol 0.42), with leverage about -0.08.
 - Indices are tied to each other through the stocks: SPXUSD and NSXUSD correlate about 0.83 minute to minute, in NYSE hours and out of them.
 - The forex simulator draws two more streams of 1440 numbers a day when an index CFD is generated.
