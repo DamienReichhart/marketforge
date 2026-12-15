@@ -533,11 +533,16 @@ class MarketSimulator:
         u = self._select_factors(
             self._day_rng(day, 8).random((MINUTES_PER_DAY, self._n_factors), np.float32), rows
         ).astype(np.float64)
-        jump = u < p
-        draw = np.where(jump, u / p, (u - p) / (1.0 - p)) if p > 0.0 else u
-        burst = -np.log1p(-draw)
-        scale = np.where(jump, share / p, w / (1.0 - p)) if p > 0.0 else w
-        return np.asarray((1.0 - w - share) + scale * burst)
+        rest = 1.0 - w - share
+        # Above p: -log(1 - (u - p) / (1 - p)) = -log(1 - u) + log(1 - p), one
+        # logarithm for every minute; the few jumps are redone on their own.
+        out = np.log1p(-u)
+        out *= -w / (1.0 - p)
+        out += rest + w * np.log1p(-p) / (1.0 - p)
+        if p > 0.0:
+            jump = np.nonzero(u < p)
+            out[jump] = rest - (share / p) * np.log1p(-u[jump] / p)
+        return out
 
     def _day_rng(self, day: int, stream: int) -> np.random.Generator:
         return _market_rng(self.seed, self.spec.market, day, stream)
