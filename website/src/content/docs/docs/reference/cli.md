@@ -117,7 +117,7 @@ marketforge info ./eurusd --json
 
 ```text title="Output"
 Dataset ./eurusd
-  Written by  MarketForge 5.0.0 (model revision 2)
+  Written by  MarketForge 5.1.0 (model revision 3)
   Seed        42
   Range       2024-01-01 00:00 UTC -> 2025-01-01 00:00 UTC
   forex       1 instrument(s): EURUSD
