@@ -44,7 +44,8 @@ a realism scorecard that says where the model still falls short.
   Europe and peaks at the US open on New York time, with bursts at the
   08:30 data and as the UTC day turns. It used to rise from the European
   morning (1.39 times the average variance at 11:00 UTC, against 0.68 on
-  Binance). Weekends carry about 0.4 of a weekday's variance
+  Binance). Weekends carry about 0.4 of a weekday's variance, and each
+  quarter-hour starts with a burst, as on Binance
   ([ADR 0023](docs/adr/0023-crypto-keeps-new-york-hours.md)).
 
 ### Fixed

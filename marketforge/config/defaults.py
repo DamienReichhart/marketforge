@@ -202,10 +202,10 @@ CRYPTO_DEFAULTS = MarketDefaults(
     bare_side=0.25,
     # Binance BTC and ETH daily since 2017: |r| autocorrelation 0.15 at a
     # day, 0.12 at a week, 0.06 at a month; leverage over days only -0.04;
-    # a month's volatility varies by 0.39-0.48 in log, which takes the noise:
-    # the response to the day's move is what makes big days cluster.
+    # a month's volatility varies by 0.39-0.48 in log, which takes the noise;
+    # GARCH and the regimes already make big days cluster, so no response.
     daily_volatility=DailyVolatilityParams(
-        half_life_days=30.0, response=0.02, leverage=0.025, noise=0.048
+        half_life_days=30.0, response=0.0, leverage=0.025, noise=0.058
     ),
 )
 
