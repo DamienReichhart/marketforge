@@ -8,7 +8,7 @@ In 5.0, crypto's day was a cosine in UTC peaking at 15:00, plus funding bursts a
 - a burst at the 08:30 data releases (1.1, fading over 15 minutes);
 - a burst at the 09:30 open (0.73, fading over 140 minutes).
 
-A burst as the UTC day turns (0.44, fading over 70 minutes) and the funding bursts are added every day. Weekends are scaled by 0.82. The constants were fitted to the real weekday hourly profile and weekend share. As before, the factor is normalised over the reference year, so the volatility holds.
+A burst as the UTC day turns (0.44, fading over 70 minutes) and the funding bursts are added every day. Round times multiply the whole: 1 + 0.35 at each quarter-hour, fading over 8 minutes, and + 0.08 at the other five-minute marks. On Binance a minute at :00, :15, :30 or :45 is 1.15 times as volatile as the hour's mean, and the minute before it 0.87. Weekends are scaled by 0.82. The constants were fitted to the real weekday hourly profile and weekend share. As before, the factor is normalised over the reference year, so the volatility holds.
 
 ## Considered options
 
@@ -20,4 +20,5 @@ A burst as the UTC day turns (0.44, fading over 70 minutes) and the funding burs
 - Every seed's candles change (model revision 3).
 - Over the same five months (two seeds, four coins), the simulated weekday profile is within about 0.2 of the real one at every hour. Its weekends carry about 0.4 of a weekday's variance (real: 0.42).
 - Volume follows the same shape, through its seasonality term.
+- Coins' |r| autocorrelation at a day's lag is 0.031 over a fortnight (real 0.034-0.074): it was 0.026 with the US day alone, and the UTC cosine's 0.035 came from a daily swing wider than the real one. Real volatility keeps more memory over hours and days than GARCH and the regimes give.
 - US holidays are not modelled: Thanksgiving trades as a weekday.
