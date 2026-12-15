@@ -270,3 +270,11 @@ def test_crypto_is_quiet_until_new_york_wakes_up():
     us_open = by_minute.loc[870:929].mean()
     assert europe < 1.3 * asia
     assert us_open > 1.4 * max(asia, europe)
+
+
+def test_many_coin_minutes_end_on_their_high_or_low():
+    # Binance, February 2024: 30% of BTC's minutes have no upper wick, 25-51%
+    # across six coins (5.0's Brownian bridge: 0.3%).
+    m1 = mf.generate("BTCUSD", start="2024-02-01", end="2024-02-08", seed=2)["BTCUSD"]["m1"]
+    bare = m1["high"] <= np.maximum(m1["open"], m1["close"])
+    assert 0.18 < bare.mean() < 0.4

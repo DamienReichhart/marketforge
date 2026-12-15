@@ -314,6 +314,7 @@ class MarketSimulator:
         self._mixing = global_mixing(spec.factor_correlation, direction, d.global_coupling)
         self._noise = float(d.microstructure_noise)
         self._activity = float(d.minute_activity)
+        self._bare_side = float(d.bare_side)
         self._jump_rate, self._jump_share = (float(x) for x in d.minute_jumps)
         self._slow_std = float(d.slow_volatility)
         self._daily = d.daily_volatility
@@ -494,6 +495,20 @@ class MarketSimulator:
         if self._all_instruments:
             return np.asarray(draws[rows])
         return np.asarray(draws[np.ix_(rows, self._inst)])
+
+    def _log_excursion(self, u: np.ndarray) -> np.ndarray:
+        """
+        log(1 - u) for the Brownian-bridge extreme of a uniform ``u``.
+
+        With ``bare_side`` q, ``1 - u`` above 1 - q maps to 1 (no excursion
+        past the body: a bare side), and below it is stretched back onto
+        (0, 1], so the wicks that remain keep the bridge's distribution.
+        """
+        q = self._bare_side
+        v = 1.0 - u
+        if q > 0.0:
+            v = np.minimum(v / (1.0 - q), 1.0)
+        return np.asarray(np.log(v))
 
     def _minute_variance(self, day: int, rows: np.ndarray) -> np.ndarray:
         """
@@ -946,8 +961,8 @@ class MarketSimulator:
             sigma_i,
             self.spec.defaults.intrabar_volatility_ratio,
             self.spec.defaults.intrabar_body_share,
-            np.log(1.0 - self._select(u_high, rows)),
-            np.log(1.0 - self._select(u_low, rows)),
+            self._log_excursion(self._select(u_high, rows)),
+            self._log_excursion(self._select(u_low, rows)),
             self._sigma_ref,
             season,
             prices,
