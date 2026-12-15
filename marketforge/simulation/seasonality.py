@@ -59,6 +59,11 @@ _CRYPTO_US_DATA = 1.1
 _CRYPTO_US_OPEN = (0.73, 140.0)  # size, fade (minutes)
 _CRYPTO_MIDNIGHT = (0.44, 70.0)  # UTC
 _CRYPTO_WEEKEND = 0.82
+# Round times: volatility jumps at each quarter-hour and fades before the
+# next, with smaller bumps at the other five-minute marks (Binance: 1.15
+# times the hour's mean at :00, :15, :30 and :45, 0.87 just before).
+_CRYPTO_QUARTER = (0.35, 8.0)  # size, fade (minutes)
+_CRYPTO_FIVE = 0.08
 # Perpetual futures settle funding at 00:00, 08:00 and 16:00 UTC: brief bursts.
 _CRYPTO_FUNDING = 0.4
 _CRYPTO_FUNDING_WIDTH = 4.0
@@ -227,8 +232,13 @@ def _crypto_shape(ts: np.ndarray, minutes: np.ndarray) -> np.ndarray:
         + _CRYPTO_MIDNIGHT[0] * _burst(minutes, 0, _CRYPTO_MIDNIGHT[1])
         + funding
     )
+    clock = (
+        1.0
+        + _CRYPTO_QUARTER[0] * np.exp(-(minutes % 15) / _CRYPTO_QUARTER[1])
+        + _CRYPTO_FIVE * ((minutes % 5 == 0) & (minutes % 15 != 0))
+    )
     weekday = ((ts // SECONDS_PER_DAY) + 3) % 7
-    return np.asarray(shape * np.where(weekday >= 5, _CRYPTO_WEEKEND, 1.0))
+    return np.asarray(shape * clock * np.where(weekday >= 5, _CRYPTO_WEEKEND, 1.0))
 
 
 def _holiday_factor(local_days: np.ndarray) -> np.ndarray:
