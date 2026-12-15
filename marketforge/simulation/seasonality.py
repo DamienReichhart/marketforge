@@ -214,9 +214,15 @@ def _forex_shape(ts: np.ndarray, new_york_minutes: np.ndarray) -> np.ndarray:
     return np.asarray(shape * _holiday_factor(new_york_minutes // 1440))
 
 
+@cache
+def _new_york() -> TradingCalendar:
+    """A New York clock that keeps its offsets cached from day to day."""
+    return TradingCalendar(MarketType.FOREX)
+
+
 def _crypto_shape(ts: np.ndarray, minutes: np.ndarray) -> np.ndarray:
     """Crypto's day: the US day on weekdays (New York time), midnight UTC, funding."""
-    ny_local = get_calendar(MarketType.FOREX).local_minutes(ts)
+    ny_local = _new_york().local_minutes(ts)
     ny = ny_local % 1440
     ny_weekday = ((ny_local // 1440) + 3) % 7  # Monday = 0
     us = (
