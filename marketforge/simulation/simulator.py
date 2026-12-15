@@ -313,6 +313,8 @@ class MarketSimulator:
         )
         self._mixing = global_mixing(spec.factor_correlation, direction, d.global_coupling)
         self._noise = float(d.microstructure_noise)
+        self._activity = float(d.minute_activity)
+        self._jump_rate, self._jump_share = (float(x) for x in d.minute_jumps)
         self._slow_std = float(d.slow_volatility)
         self._daily = d.daily_volatility
         self._daily_offset = 0.0 if self._daily is None else daily_volatility.offset(self._daily)
@@ -492,6 +494,29 @@ class MarketSimulator:
         if self._all_instruments:
             return np.asarray(draws[rows])
         return np.asarray(draws[np.ix_(rows, self._inst)])
+
+    def _minute_variance(self, day: int, rows: np.ndarray) -> np.ndarray:
+        """
+        Each instrument's minute variance multiplier, of mean 1: activity and jumps.
+
+        One float32 uniform u per factor and minute (a cheap draw, as for the
+        quote jitter). Below the jump rate p, the minute jumps: its variance
+        is multiplied by ``share / p`` times an exponential of mean 1 (from
+        ``u / p``); otherwise ``activity`` of it comes in bursts, an
+        exponential from ``(u - p) / (1 - p)``. The rest, ``1 - activity -
+        share``, is the GARCH variance as it was. GARCH carries on from the
+        shocks, not from these: a jump does not raise the next minute's
+        volatility by itself.
+        """
+        p, share, w = self._jump_rate, self._jump_share, self._activity
+        u = self._select_factors(
+            self._day_rng(day, 8).random((MINUTES_PER_DAY, self._n_factors), np.float32), rows
+        ).astype(np.float64)
+        jump = u < p
+        draw = np.where(jump, u / p, (u - p) / (1.0 - p)) if p > 0.0 else u
+        burst = -np.log1p(-draw)
+        scale = np.where(jump, share / p, w / (1.0 - p)) if p > 0.0 else w
+        return np.asarray((1.0 - w - share) + scale * burst)
 
     def _day_rng(self, day: int, stream: int) -> np.random.Generator:
         return _market_rng(self.seed, self.spec.market, day, stream)
@@ -780,6 +805,8 @@ class MarketSimulator:
         h, st.garch_variance, st.garch_shock = gjr_garch(
             z, *self._garch, st.garch_variance, st.garch_shock
         )
+        if self._activity > 0.0 or self._jump_share > 0.0:
+            h = h * self._minute_variance(day, rows)
         # The day's volatility: each factor's own slow volatility, times the
         # market's daily volatility, set by the days before this one.
         slow = self._slow_volatility(day)
@@ -972,7 +999,7 @@ class MarketSimulator:
         if self._spread:
             # Its own random stream: asking for spreads changes no candle.
             noise = self._day_rng(day, 2).standard_normal((MINUTES_PER_DAY, n_i))
-            result.spread = quoted_spread(
+            spread = quoted_spread(
                 self.spec.defaults.spread_params,
                 self._spread_base,
                 result.close if self._spread_scale is None else self._spread_scale,
@@ -981,4 +1008,6 @@ class MarketSimulator:
                 minutes_since_reopen(self.calendar, day)[rows],
                 self._select(noise, rows),
             )
+            # No book quotes inside a tick: at least one of each instrument's.
+            result.spread = np.maximum(spread, self.ticks.size(result.close))
         return result
