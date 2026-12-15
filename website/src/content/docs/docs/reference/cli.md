@@ -13,7 +13,7 @@ marketforge [--debug] COMMAND [OPTIONS]
 | [`extend`](#extend) | Continues a dataset forward in time with the settings it was made with. |
 | [`info`](#info) | Summarises a dataset from its manifest, and says whether it can be extended. |
 | [`verify`](#verify) | Regenerates a dataset from its manifest and compares every file with it. |
-| [`validate`](#validate) | Checks `m1` candles against the stylized facts of real markets. |
+| [`validate`](#validate) | Checks `m1` or `D1` candles against the stylized facts of real markets. |
 | [`calibrate`](#calibrate) | Fits instruments to your own `m1` files and writes an override file. |
 | [`list-instruments`](#list-instruments) | Lists the catalog, with your overrides applied if you give them. |
 
@@ -153,15 +153,16 @@ Verifying takes as long as generating the dataset did, and needs as much free sp
 
 ```bash
 marketforge validate ./eurusd/forex/EURUSD_m1.csv
-marketforge validate ./eurusd                    # every m1 file of a dataset
+marketforge validate ./eurusd                    # every m1 file of a dataset, and long D1 files
+marketforge validate ./eurusd/forex/EURUSD_D1.csv # daily facts: more than 500 days
 marketforge validate ./eurusd/forex/EURUSD_m1.csv --market forex --json
 ```
 
-Measures heavy tails, volatility clustering, long memory, the leverage effect, intrabar range and the spread, and compares each with the band measured on real markets. It prints a report (one line per file for a dataset) and exits with **1** if any statistic is outside its band. In a dataset, a file that cannot be validated (an empty file of a holiday week, one too short) is listed as skipped and the others are still checked; a single file that cannot be validated is an error. It works on any file with those columns, including your own real data. See [Validation](../../guides/validation/).
+Measures heavy tails, volatility clustering, long memory, the leverage effect, intrabar range and the spread of `m1` candles, or the daily tails, volatility memory over weeks, leverage over days and calm and turbulent months of `D1` candles, and compares each with the band measured on real markets. It prints a report (one line per file for a dataset) and exits with **1** if any statistic is outside its band. In a dataset, a file that cannot be validated (an empty file of a holiday week, one too short) is listed as skipped and the others are still checked; a single file that cannot be validated is an error. It works on any file with those columns, including your own real data. See [Validation](../../guides/validation/).
 
 | Option | Meaning |
 | --- | --- |
-| `PATH` | A CSV, Parquet or Feather file of `m1` candles with `open`, `high`, `low` and `close` columns, or a dataset directory, to check every `m1` file in it. Other timeframes, and files of fewer than 1,950 candles (a week of stock sessions), are refused. |
+| `PATH` | A CSV, Parquet or Feather file of `m1` or `D1` candles with `open`, `high`, `low` and `close` columns, or a dataset directory, to check every `m1` file in it and every `D1` file of more than 500 candles. Other timeframes, `m1` files of fewer than 1,950 candles (a week of stock sessions) and `D1` files of 500 or fewer are refused. |
 | `-m, --market` | `crypto`, `forex` or `stocks`: whose bands to apply. Optional for a file MarketForge wrote, whose path (`{market}/{SYMBOL}_m1`) names the market. |
 | `--json` | Print each file's statistics, bands and verdict as JSON. |
 
