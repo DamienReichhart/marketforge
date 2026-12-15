@@ -86,6 +86,11 @@ class MarketDefaults:
     # low: a minute that moved far was turbulent and retraced, so its biggest
     # moves keep wicks (range ~1.3x the body) instead of bare bodies.
     intrabar_body_share: float = 0.4
+    # Chance that a side of a minute has no wick (its high is the open or the
+    # close): real minutes often end on their extreme, a Brownian bridge
+    # almost never does. The bridge's draw is remapped so this share of it
+    # lands on no excursion and the rest keeps the bridge's distribution.
+    bare_side: float = 0.0
     # Volume is a count (forex tick volume): emit whole numbers, at least 1.
     integer_volume: bool = False
     # Coupling of the market's global direction to the global shock, calm and
@@ -122,6 +127,8 @@ class MarketDefaults:
             raise ValueError(
                 f"minute_jumps must be (rate in [0, 1), share >= 0), got {self.minute_jumps}"
             )
+        if not 0.0 <= self.bare_side < 1.0:
+            raise ValueError(f"bare_side must be in [0, 1), got {self.bare_side}")
         if self.minute_activity < 0.0 or self.minute_activity + share >= 1.0:
             raise ValueError("minute_activity and the jump share must be >= 0 and sum below 1")
 
@@ -187,7 +194,12 @@ CRYPTO_DEFAULTS = MarketDefaults(
         liquidity_exponent=0.05,
         noise=0.05,
     ),
-    intrabar_volatility_ratio=0.62,
+    # Binance m1, Feb 2024 (six coins): a quarter to a half of the minutes
+    # have no upper wick (BTC 0.30, XRP 0.51), and the range is 1.75 times
+    # what the close-to-close variance implies. A quarter of the sides are
+    # bare, and the wicks that remain wander a little more.
+    intrabar_volatility_ratio=0.78,
+    bare_side=0.25,
     # Binance BTC and ETH daily since 2017: |r| autocorrelation 0.15 at a
     # day, 0.12 at a week, 0.06 at a month; leverage over days only -0.04;
     # a month's volatility varies by 0.39-0.48 in log, which takes the noise:

@@ -34,8 +34,9 @@ a realism scorecard that says where the model still falls short.
   on Binance's tick, and the quote jitter is a third of what it was. Against
   Binance fortnights, minute excess kurtosis rose from 12 to 35 (the real
   median), the share of variance in the 0.1% largest minutes from 0.09 to
-  0.14 (0.08-0.43), and minutes that close where they opened from 0.3% to
-  3.8% (1.3-16%). The lag-1 autocorrelation went from -0.027 to -0.007
+  0.14 (0.08-0.43), minutes that close where they opened from 0.3% to
+  3.8% (1.3-16%), and minutes without an upper wick from 0.3% to 30%
+  (BTC: 30%). The lag-1 autocorrelation went from -0.027 to -0.007
   (-0.011 to 0.041). Every minute fact of the scorecard is now within the
   real interquartile range
   ([ADR 0022](docs/adr/0022-coins-jump-and-sit-on-their-venue-tick.md)).
