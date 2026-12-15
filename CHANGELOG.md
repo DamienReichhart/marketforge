@@ -25,7 +25,7 @@ a realism scorecard that says where the model still falls short.
   exactly ([ADR 0020](docs/adr/0020-volatility-remembers-days-and-falls-raise-it.md)).
 - **Index CFDs are the stock market.** SPXUSD now shares the stocks' common
   move and stress shock round the clock, their daily volatility, and their
-  intraday shape in NYSE hours. At each NYSE close it correlates 0.80 with
+  intraday shape in NYSE hours. At each NYSE close it correlates 0.83 with
   a basket of 20 large caps, against 0.5, and its daily facts are those of
   US indices ([ADR 0021](docs/adr/0021-index-cfds-are-the-stock-market.md)).
 - **Coins jump, rest, and sit on their venue's tick.** About once a day a
