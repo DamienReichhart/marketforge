@@ -15,24 +15,27 @@ from marketforge.config.catalog.schema import InstrumentParams
 # volume_base is the mean traded quantity per minute in BASE-ASSET units (BTC
 # for BTCUSD), as on an exchange. Levels follow relative liquidity anchored on
 # BTC at ~$1.26M per minute (Binance BTCUSDT, Feb 2024); ETH and SOL land
-# within 1.5x of their measured Binance volume.
+# within 1.5x of their measured Binance volume. SOL, XRP, DOGE, TRX and LINK
+# quote on Binance's tick (data.binance.vision, February 2024), coarser than
+# the five-significant-digit rule: a quiet minute of XRP or TRX often closes
+# where it opened, as it does there.
 INSTRUMENTS = {
     # Large Cap (Top 10 by market cap)
     "BTCUSD": InstrumentParams("BTCUSD", 67500.00, 0.55, 0.05, 18.7, 0.6),
     "ETHUSD": InstrumentParams("ETHUSD", 3450.00, 0.65, 0.04, 292, 0.6),
     "BNBUSD": InstrumentParams("BNBUSD", 580.00, 0.60, 0.03, 652, 0.55),
-    "SOLUSD": InstrumentParams("SOLUSD", 175.00, 0.85, 0.06, 2880, 0.65),
-    "XRPUSD": InstrumentParams("XRPUSD", 0.62, 0.70, 0.02, 1016129, 0.6),
+    "SOLUSD": InstrumentParams("SOLUSD", 175.00, 0.85, 0.06, 2880, 0.65, tick_size=0.01),
+    "XRPUSD": InstrumentParams("XRPUSD", 0.62, 0.70, 0.02, 1016129, 0.6, tick_size=0.0001),
     "ADAUSD": InstrumentParams("ADAUSD", 0.58, 0.75, 0.02, 782069, 0.6),
-    "DOGEUSD": InstrumentParams("DOGEUSD", 0.165, 0.90, 0.01, 4581818, 0.7),
-    "TRXUSD": InstrumentParams("TRXUSD", 0.125, 0.60, 0.02, 2419200, 0.55),
+    "DOGEUSD": InstrumentParams("DOGEUSD", 0.165, 0.90, 0.01, 4581818, 0.7, tick_size=0.00001),
+    "TRXUSD": InstrumentParams("TRXUSD", 0.125, 0.60, 0.02, 2419200, 0.55, tick_size=0.00001),
     "AVAXUSD": InstrumentParams("AVAXUSD", 42.50, 0.80, 0.04, 7115, 0.65),
     "DOTUSD": InstrumentParams("DOTUSD", 7.80, 0.75, 0.02, 32308, 0.6),
     # Layer 1 Platforms
     "MATICUSD": InstrumentParams("MATICUSD", 0.72, 0.80, 0.03, 525000, 0.65),
     "LTCUSD": InstrumentParams("LTCUSD", 85.00, 0.65, 0.01, 2372, 0.55),
     "BCHUSD": InstrumentParams("BCHUSD", 485.00, 0.70, 0.01, 260, 0.6),
-    "LINKUSD": InstrumentParams("LINKUSD", 18.50, 0.75, 0.04, 16346, 0.6),
+    "LINKUSD": InstrumentParams("LINKUSD", 18.50, 0.75, 0.04, 16346, 0.6, tick_size=0.001),
     "ATOMUSD": InstrumentParams("ATOMUSD", 10.20, 0.80, 0.03, 19765, 0.65),
     "XLMUSD": InstrumentParams("XLMUSD", 0.128, 0.70, 0.01, 1968750, 0.6),
     "NEARUSD": InstrumentParams("NEARUSD", 7.50, 0.85, 0.05, 26880, 0.65),

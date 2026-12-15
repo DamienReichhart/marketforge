@@ -50,10 +50,15 @@ _FX_HOLIDAYS = {
     (12, 31): 0.6,
     (1, 2): 0.7,
 }
-# Crypto diurnal cycle: amplitude, peak minute (UTC) and weekend factor.
-_CRYPTO_AMPLITUDE = 0.3
-_CRYPTO_PEAK = 900
-_CRYPTO_WEEKEND = 0.75
+# Crypto's day, fitted to the weekday hourly variance of seven Binance coins
+# (five months, 2021-2024): flat through Asia and Europe, a US day (New York
+# time, weekdays) with bursts at the 08:30 data and the 09:30 open, and a
+# burst as the UTC day turns. Weekends carry 0.42 of a weekday's variance.
+_CRYPTO_US_DAY = (8 * 60 + 30, 18 * 60 + 30, 0.22)  # New York time
+_CRYPTO_US_DATA = 1.1
+_CRYPTO_US_OPEN = (0.73, 140.0)  # size, fade (minutes)
+_CRYPTO_MIDNIGHT = (0.44, 70.0)  # UTC
+_CRYPTO_WEEKEND = 0.82
 # Perpetual futures settle funding at 00:00, 08:00 and 16:00 UTC: brief bursts.
 _CRYPTO_FUNDING = 0.4
 _CRYPTO_FUNDING_WIDTH = 4.0
@@ -73,7 +78,8 @@ class SessionSeasonality:
     - Stocks: U-shape over the New York session (open and close bumps, lunch
       lull), honouring early closes.
     - Forex: Asian / London / London-New York overlap activity (UTC).
-    - Crypto: diurnal cycle peaking near the US open and quieter weekends (UTC).
+    - Crypto: flat through Asia and Europe, the US day on weekdays (New York
+      time), a burst as the UTC day turns, funding bursts, quieter weekends.
     """
 
     def __init__(self, calendar: TradingCalendar) -> None:
@@ -142,15 +148,7 @@ class SessionSeasonality:
             if market == MarketType.FOREX:
                 shape = _forex_shape(ts, self._calendar.local_minutes(ts))
             else:
-                # Activity peaks around the US open (~15:00 UTC) and is roughly
-                # half as volatile in the Asian night; weekends are quieter.
-                weekday = ((ts // SECONDS_PER_DAY) + 3) % 7
-                diurnal = 1.0 + _CRYPTO_AMPLITUDE * np.cos(
-                    2 * np.pi * (minutes - _CRYPTO_PEAK) / 1440.0
-                )
-                to_funding = (minutes + 240) % 480 - 240  # minutes from 00/08/16 UTC
-                funding = _CRYPTO_FUNDING * np.exp(-((to_funding / _CRYPTO_FUNDING_WIDTH) ** 2))
-                shape = (diurnal + funding) * np.where(weekday >= 5, _CRYPTO_WEEKEND, 1.0)
+                shape = _crypto_shape(ts, minutes)
         return np.asarray(np.maximum(shape, 1e-3), dtype=float)
 
 
@@ -209,6 +207,28 @@ def _forex_shape(ts: np.ndarray, new_york_minutes: np.ndarray) -> np.ndarray:
     shape = shape * np.where((weekday == 4) & (ny >= 12 * 60), _FX_FRIDAY, 1.0)
     shape = shape * np.where((weekday == 6) & (ny < 20 * 60), _FX_SUNDAY, 1.0)
     return np.asarray(shape * _holiday_factor(new_york_minutes // 1440))
+
+
+def _crypto_shape(ts: np.ndarray, minutes: np.ndarray) -> np.ndarray:
+    """Crypto's day: the US day on weekdays (New York time), midnight UTC, funding."""
+    ny_local = get_calendar(MarketType.FOREX).local_minutes(ts)
+    ny = ny_local % 1440
+    ny_weekday = ((ny_local // 1440) + 3) % 7  # Monday = 0
+    us = (
+        _session(ny, _CRYPTO_US_DAY)
+        + _CRYPTO_US_DATA * _burst(ny, 8 * 60 + 30, 15.0)
+        + _CRYPTO_US_OPEN[0] * _burst(ny, 9 * 60 + 30, _CRYPTO_US_OPEN[1])
+    )
+    to_funding = (minutes + 240) % 480 - 240  # minutes from 00/08/16 UTC
+    funding = _CRYPTO_FUNDING * np.exp(-((to_funding / _CRYPTO_FUNDING_WIDTH) ** 2))
+    shape = (
+        1.0
+        + np.where(ny_weekday < 5, us, 0.0)
+        + _CRYPTO_MIDNIGHT[0] * _burst(minutes, 0, _CRYPTO_MIDNIGHT[1])
+        + funding
+    )
+    weekday = ((ts // SECONDS_PER_DAY) + 3) % 7
+    return np.asarray(shape * np.where(weekday >= 5, _CRYPTO_WEEKEND, 1.0))
 
 
 def _holiday_factor(local_days: np.ndarray) -> np.ndarray:

@@ -317,3 +317,30 @@ def test_volatility_has_slow_cycles_of_its_own():
     vol = np.log(w1["high"] / w1["low"]).rolling(4).mean().dropna()
     monthly = vol.iloc[::4].to_numpy()
     assert np.corrcoef(monthly[:-1], monthly[1:])[0, 1] > 0.3
+
+
+def test_minute_activity_and_jumps_keep_the_variance():
+    # Each coin's minute variance is scaled by activity and rare jumps of
+    # mean 1: the catalog volatility holds, and about one minute in a
+    # thousand carries a jump worth 80 minutes of variance on average.
+    sim = MarketSimulator(build_market_spec(load_market_config("crypto")), 4)
+    d = sim.spec.defaults
+    rate, share = d.minute_jumps
+    rows = np.arange(1440)
+    days = np.concatenate([sim._minute_variance(day, rows) for day in range(19723, 19753)])
+    assert days.mean() == pytest.approx(1.0, abs=0.02)
+    jumps = days > (1.0 - d.minute_activity - share) + 20.0 * d.minute_activity
+    assert jumps.mean() == pytest.approx(rate, rel=0.35)
+    assert days[jumps].sum() / days.sum() == pytest.approx(share, rel=0.35)
+
+
+def test_minute_jump_parameters_are_checked():
+    from dataclasses import replace
+
+    from marketforge.config.defaults import get_market_defaults
+
+    crypto = get_market_defaults(MarketType.CRYPTO)
+    with pytest.raises(ValueError, match="minute_jumps"):
+        replace(crypto, minute_jumps=(0.0, 0.1))
+    with pytest.raises(ValueError, match="minute_activity"):
+        replace(crypto, minute_activity=0.95)

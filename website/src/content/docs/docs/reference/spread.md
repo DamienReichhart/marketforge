@@ -21,6 +21,8 @@ Per minute, the spread is the instrument's typical level multiplied by:
 - a **reopening term**: forex spreads are about five times wider when the week opens and stock spreads four times wider at the open, decaying within minutes;
 - lognormal noise.
 
+No spread is narrower than the instrument's tick: a book cannot quote inside it.
+
 ## Levels per market
 
 The typical level is the instrument's `spread_bps`. Built-in instruments have none of their own; each market derives it:

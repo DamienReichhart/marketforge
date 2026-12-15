@@ -72,6 +72,10 @@ class TickGrid:
             )
         return np.asarray(decimals)
 
+    def size(self, prices: np.ndarray) -> np.ndarray:
+        """The tick at each price, in price units, (k, I) like ``prices``."""
+        return np.asarray(10.0 ** -self.grid(np.asarray(prices, dtype=float)).astype(float))
+
     def round(self, prices: np.ndarray) -> np.ndarray:
         """``prices`` on the nearest tick."""
         return self._apply(prices, np.rint)

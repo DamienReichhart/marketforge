@@ -22,7 +22,7 @@ where S is the market's day along its global direction (ADR 0016) in units of it
 ## Consequences
 
 - Every seed's candles change (model revision 3).
-- Median over four-year windows of 2012-2024 (three seeds): every forex daily fact falls within the real interquartile range (excess kurtosis 2.1, |r| autocorrelation 0.12, 0.11 and 0.07 at one, five and twenty days, vol of vol 0.34); the stock basket's |r| autocorrelation is 0.26, 0.18 and 0.11 and its leverage about -0.09 (real -0.12 to -0.10), with a vol of vol of 0.45; crypto's leverage is -0.04, as BTC's and ETH's.
+- Median over four-year windows of 2012-2024 (three seeds): every forex daily fact falls within the real interquartile range (excess kurtosis 2.1, |r| autocorrelation 0.12, 0.11 and 0.07 at one, five and twenty days, vol of vol 0.34); the stock basket's |r| autocorrelation is 0.26, 0.18 and 0.11 and its leverage about -0.09 (real -0.12 to -0.10), with a vol of vol of 0.45; crypto's leverage is -0.04, as BTC's and ETH's, and its vol of vol 0.39 (BTC and ETH: 0.39-0.48).
 - Daily volatility is the catalog's (34 years, six seeds: BTCUSD 0.566 against 0.572 before, AAPL 0.254 against 0.251).
 - A four-month sample's realised volatility now varies as a real market's does: a coin's is 0.7 to 1.4 times its catalog volatility, so short samples estimate it less precisely.
 - Regime labels separate volatility less within a month: a calm month's crash can be quieter than a turbulent month's high-volatility spell. Over years, crashes are still the most volatile regime.

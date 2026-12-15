@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+import marketforge as mf
 from marketforge.calendars.trading_calendar import get_calendar
 from marketforge.config.defaults import get_market_defaults
 from marketforge.config.loader import load_catalog, load_market_config
@@ -118,3 +119,11 @@ def test_minutes_since_reopen_counts_from_the_first_open_minute():
 
 def test_only_the_selected_market_config_is_needed():
     assert load_market_config("stocks").get_instrument("AAPL").spread_bps is None
+
+
+def test_no_spread_is_narrower_than_a_tick():
+    # SOL quotes in cents on Binance, a fraction of a basis point of its
+    # price; its fitted spread in basis points would sit inside the tick.
+    data = mf.generate(["SOLUSD", "XRPUSD"], start="2024-02-01", days=2, seed=3, with_spread=True)
+    for symbol, tick in (("SOLUSD", 0.01), ("XRPUSD", 0.0001)):
+        assert data[symbol]["m1"]["spread"].min() >= tick * (1 - 1e-9)
