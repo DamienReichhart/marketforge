@@ -37,10 +37,13 @@ def test_a_peg_does_not_depend_on_what_else_is_requested():
 
 
 def test_forex_is_thin_on_christmas_and_new_years_day():
-    m1 = mf.generate("EURUSD", start="2023-12-18", days=21, seed=5, timeframes="m1")["EURUSD"]["m1"]
-    ny = m1.index.tz_convert("America/New_York")
-    returns = np.log(m1["close"] / m1["open"])
-    by_day = returns.groupby(ny.date).std()
-    normal = by_day.median()
-    assert by_day[pd.Timestamp("2023-12-25").date()] < 0.6 * normal
-    assert by_day[pd.Timestamp("2024-01-01").date()] < 0.6 * normal
+    # One seed's holiday can land on a turbulent week: judge the typical one.
+    ratios = []
+    for seed in (5, 6, 7):
+        m1 = mf.generate("EURUSD", start="2023-12-18", days=21, seed=seed, timeframes="m1")
+        frame = m1["EURUSD"]["m1"]
+        ny = frame.index.tz_convert("America/New_York")
+        by_day = np.log(frame["close"] / frame["open"]).groupby(ny.date).std()
+        holidays = [pd.Timestamp(d).date() for d in ("2023-12-25", "2024-01-01")]
+        ratios.append(by_day[holidays] / by_day.median())
+    assert (np.median(ratios, axis=0) < 0.6).all()

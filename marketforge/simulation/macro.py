@@ -18,6 +18,9 @@ still do not depend on which other markets are generated.
   distribution, so the state of any day is computed from one era at most.
 - The **global shock** is one standard normal per UTC minute. Each market
   swaps part of its main factor's shock for it (:func:`global_mixing`).
+- The **stock market's own shocks**, its common move net of the world's and
+  its share of the stress shocks, come from streams of the same kind: the
+  index CFDs of the forex market move with the stocks on them.
 """
 
 from __future__ import annotations
@@ -67,14 +70,30 @@ class GlobalMixing:
     covariance: np.ndarray
     coupling: tuple[float, float]  # c when calm, when stressed
 
-    def apply(self, z: np.ndarray, w: np.ndarray, stressed: np.ndarray) -> np.ndarray:
-        """Shocks ``z`` (n, F) with their global-direction part tied to ``w`` (n,)."""
+    def apply(
+        self,
+        z: np.ndarray,
+        w: np.ndarray,
+        stressed: np.ndarray,
+        market: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Shocks ``z`` (n, F) with their global-direction part tied to ``w`` (n,).
+
+        With ``market`` (n,), the part not the world's is that shock instead
+        of the market's own: a shared stream other markets can compute
+        (:func:`stock_market_shocks`). The correlation matrix is kept either
+        way, since a unit normal independent of the rest replaces M.
+        """
         own = np.sum(z * self.weights, axis=1)  # row by row: no BLAS, any row count
-        c = np.where(stressed, self.coupling[STRESSED], self.coupling[CALM])
-        shift = c * w + (np.sqrt(1.0 - c * c) - 1.0) * own  # mixed - own
+        shift = self.direction(w, stressed, own if market is None else market) - own
         out = np.array(z, dtype=float)  # never the caller's array
         out += shift[:, None] * self.covariance
         return out
+
+    def direction(self, w: np.ndarray, stressed: np.ndarray, rest: np.ndarray) -> np.ndarray:
+        """The market's global-direction shock: ``c * w + sqrt(1 - c^2) * rest``."""
+        c = np.where(stressed, self.coupling[STRESSED], self.coupling[CALM])
+        return np.asarray(c * w + np.sqrt(1.0 - c * c) * rest)
 
 
 def global_mixing(
@@ -114,7 +133,7 @@ def macro_state(seed: int, day: int) -> int:
     return int(_era(int(seed), era)[offset])
 
 
-@lru_cache(maxsize=16)
+@lru_cache(maxsize=32)  # four kinds, a few days each
 def _global_day(seed: int, day: int, kind: int) -> np.ndarray:
     seq = np.random.SeedSequence([seed, GLOBAL_STREAM, day, kind])
     shocks = np.random.Generator(np.random.PCG64(seq)).standard_normal(MINUTES_PER_DAY)
@@ -136,14 +155,26 @@ def global_stress_shocks(seed: int, day: int) -> np.ndarray:
     return _global_day(int(seed), int(day), 2)
 
 
-def closure_shock(seed: int, first_minute: int, last_minute: int) -> float:
+def stock_market_shocks(seed: int, day: int) -> np.ndarray:
+    """The stock market's own common shock, net of the world's, every minute of UTC day ``day``."""
+    return _global_day(int(seed), int(day), 3)
+
+
+def stock_market_stress_shocks(seed: int, day: int) -> np.ndarray:
+    """The stock market's own part of its stress shock, every minute of UTC day ``day``."""
+    return _global_day(int(seed), int(day), 4)
+
+
+def closure_shock(seed: int, first_minute: int, last_minute: int, stocks: bool = False) -> float:
     """The global shocks of minutes ``[first_minute, last_minute]`` (epoch minutes) as one unit normal.
 
-    What the world did while a market was closed reaches it in its gap.
+    What the world did while a market was closed reaches it in its gap; with
+    ``stocks``, the stock market's own shocks instead (:func:`stock_market_shocks`).
     """
+    kind = 3 if stocks else 1
     total = 0.0
     for day in range(first_minute // MINUTES_PER_DAY, last_minute // MINUTES_PER_DAY + 1):
         lo = max(first_minute - day * MINUTES_PER_DAY, 0)
         hi = min(last_minute - day * MINUTES_PER_DAY, MINUTES_PER_DAY - 1)
-        total += float(np.sum(global_shocks(seed, day)[lo : hi + 1]))
+        total += float(np.sum(_global_day(int(seed), day, kind)[lo : hi + 1]))
     return float(total / np.sqrt(last_minute - first_minute + 1))

@@ -2,12 +2,13 @@ import numpy as np
 import pytest
 
 from marketforge.calendars.trading_calendar import get_calendar
+from marketforge.config.defaults import get_market_defaults
 from marketforge.config.loader import load_catalog, load_market_config
 from marketforge.domain.bars import Bars
 from marketforge.domain.markets import MarketType
 from marketforge.simulation.simulator import MarketSimulator
 from marketforge.simulation.spec import build_market_spec
-from marketforge.simulation.spread import minutes_since_reopen
+from marketforge.simulation.spread import minutes_since_reopen, quoted_spread
 from tests.support import simulate_days
 
 DAY = 86400
@@ -76,11 +77,24 @@ def test_forex_spreads_widen_when_the_week_opens():
 
 
 def test_spread_widens_with_turbulence():
-    bars = _run("forex", ["EURUSD"], days=90)
+    params = get_market_defaults(MarketType.FOREX).spread_params
+    one = np.ones((2, 1))
+    turbulence = np.log(np.array([[1.0], [4.0]]))
+    quoted = quoted_spread(
+        params, np.ones(1), one, turbulence, np.ones(2), 1e6 * np.ones(2), 0 * one
+    )
+    assert quoted[1, 0] / quoted[0, 0] == pytest.approx(4.0**params.turbulence_exponent)
+
+
+def test_spreads_are_wider_in_the_turbulent_regimes():
+    # The levels of high_vol and crash over range (1.25 and 2.0 over 0.85 in
+    # forex) reach the spread, though a year's calm and turbulent months
+    # (the daily volatility) blur them: sqrt(1.25 / 0.85) = 1.21.
+    bars = _run("forex", ["EURUSD"], days=365)
     relative = bars.spread[:, 0] / bars.close[:, 0]
     calm, wild = np.isin(bars.regime, [2]), np.isin(bars.regime, [3, 4])  # range vs high vol/crash
     assert calm.any() and wild.any()
-    assert relative[wild].mean() > 1.3 * relative[calm].mean()
+    assert relative[wild].mean() > 1.12 * relative[calm].mean()
 
 
 def test_crypto_spreads_sit_on_a_tick_like_the_measured_ones():

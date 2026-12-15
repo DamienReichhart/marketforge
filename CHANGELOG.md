@@ -1,5 +1,42 @@
 # Changelog
 
+## 5.1.0
+
+Data closer to real markets, measured against them: daily facts of US
+indices, the Fed's majors and Binance coins over four-year windows, and
+a realism scorecard that says where the model still falls short.
+
+### Output changes
+- **Regime labels mean what they say, and crashes are rare and deep.**
+  44-48% of `trend_down` spells and up to half of the crashes rose, and
+  BTCUSD crashed 41 times a year by 2.2 hourly standard deviations on
+  average. A spell of `trend_down` now falls 0.55 of its standard deviation
+  and a crash 0.9; a crash comes once or twice a year, lasts two to four
+  days and falls about 20 hourly standard deviations on BTCUSD, 7 on AAPL
+  ([ADR 0019](docs/adr/0019-regime-labels-are-honest-and-crashes-are-rare.md)).
+- **Volatility remembers days, and falls raise it.** Each market has a
+  daily volatility shared by its instruments, driven by its days: in stocks
+  a fall raises the next weeks' volatility, as in 2008 and 2020. A stock
+  basket's |r| autocorrelation at five and twenty days rose from 0.08 and
+  0.035 to 0.18 and 0.11 (US indices: 0.18-0.36 and 0.08-0.19), its
+  leverage from -0.03 to -0.09 (-0.12 to -0.10). Forex's regime volatility
+  levels moved closer together, and its daily tails from an excess kurtosis
+  of 6.4 to 2.1 (the majors: 1.5-3.7). The catalog's volatility still holds
+  exactly ([ADR 0020](docs/adr/0020-volatility-remembers-days-and-falls-raise-it.md)).
+- **Index CFDs are the stock market.** SPXUSD now shares the stocks' common
+  move and stress shock round the clock, their daily volatility, and their
+  intraday shape in NYSE hours. At each NYSE close it correlates 0.80 with
+  a basket of 20 large caps, against 0.5, and its daily facts are those of
+  US indices ([ADR 0021](docs/adr/0021-index-cfds-are-the-stock-market.md)).
+
+### Added
+- `validate` and `marketforge.validate` check daily (D1) candles against
+  daily facts measured on real markets: tails, skew, volatility memory at
+  one, five and twenty days, leverage and the volatility of volatility.
+- `scripts/realism_scorecard.py` scores the typical generated statistic
+  against the typical real one across seeds, and checks what no file-level
+  band sees: honest regime labels, crash rarity, index tracking.
+
 ## 5.0.0
 
 A model that links markets and prices on real ticks, an API that speaks
