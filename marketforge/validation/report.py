@@ -16,7 +16,7 @@ import numpy as np
 
 from marketforge.domain.markets import MarketType
 from marketforge.validation import stylized_facts as sf
-from marketforge.validation.reference import bands_for
+from marketforge.validation.reference import bands_for, daily_bands_for
 
 
 @dataclass
@@ -33,6 +33,8 @@ class MetricResult:
 class ValidationReport:
     market_type: MarketType
     metrics: dict[str, MetricResult] = field(default_factory=dict)
+    # Whether the bands are anchored to real data; None: the minute bands'.
+    anchored: bool | None = None
 
     def get(self, name: str) -> MetricResult | None:
         return self.metrics.get(name)
@@ -42,7 +44,7 @@ class ValidationReport:
         return all(m.passed for m in self.metrics.values())
 
     def summary(self) -> str:
-        anchored = bands_for(self.market_type).anchored
+        anchored = bands_for(self.market_type).anchored if self.anchored is None else self.anchored
         lines = [
             f"Validation report ({self.market_type.value}): "
             f"{'PASS' if self.passed else 'FAIL'}"
@@ -211,4 +213,76 @@ def validate_ohlcv(
             *bands.spread_widening,
             provisional=provisional,
         )
+    return report
+
+
+# Below this many daily returns the volatility memory at 20 days is noise:
+# about two years of stock sessions.
+MIN_DAILY_RETURNS = 500
+
+
+def validate_daily(close, market_type: MarketType, single_name: bool = True) -> ValidationReport:
+    """
+    Validate daily closes against the daily-horizon facts of real markets.
+
+    Uses close-to-close log returns, gaps included: at a day the overnight
+    and weekend moves are part of the return. Each band allows two standard
+    errors of the sample on the side where a short sample can fall out by
+    chance. Stock bands come from US indices; for a single name
+    (``single_name``) they are marked provisional.
+    """
+    c = np.asarray(close, dtype=float)
+    r = np.diff(np.log(c))
+    if r.size < MIN_DAILY_RETURNS:
+        raise ValueError(
+            f"{r.size} daily returns; the daily bands need at least {MIN_DAILY_RETURNS}"
+        )
+    bands = daily_bands_for(market_type)
+    provisional = bands.provisional and single_name
+    report = ValidationReport(market_type=market_type, anchored=True)
+    facts = sf.daily_facts(r)
+    n = r.size
+    low, high = bands.daily_kurtosis
+    allowance = 2.0 * sf.excess_kurtosis_standard_error(r)
+    report.metrics["daily_kurtosis"] = _check(
+        "daily_kurtosis",
+        facts["daily_kurtosis"],
+        round(max(0.0, low - allowance), 4),
+        high,
+        provisional=provisional,
+    )
+    # The standard error of a sample skewness is sqrt(6/n) for normal data,
+    # and grows with the sixth moment: use the sample's own.
+    z = (r - r.mean()) / r.std()
+    skew_se = float(np.sqrt(max(float(np.mean(z**6)) - 6.0 * float(np.mean(z**4)) + 9.0, 6.0) / n))
+    low, high = bands.daily_skew
+    report.metrics["daily_skew"] = _check(
+        "daily_skew",
+        facts["daily_skew"],
+        round(low - 2.0 * skew_se, 4),
+        round(high + 2.0 * skew_se, 4),
+        provisional=provisional,
+    )
+    for lag, floor in (
+        (1, bands.abs_acf_1d_min),
+        (5, bands.abs_acf_5d_min),
+        (20, bands.abs_acf_20d_min),
+    ):
+        name = f"abs_acf_{lag}d"
+        allowance = 2.0 * sf.abs_autocorrelation_standard_error(r, lag)
+        report.metrics[name] = _check(
+            name, facts[name], round(floor - allowance, 4), None, provisional=provisional
+        )
+    ceiling = bands.daily_leverage_max + 2.0 * sf.leverage_standard_error(r)
+    report.metrics["daily_leverage"] = _check(
+        "daily_leverage",
+        facts["daily_leverage"],
+        None,
+        round(ceiling, 4),
+        provisional=provisional,
+    )
+    low, high = bands.vol_of_vol
+    report.metrics["vol_of_vol"] = _check(
+        "vol_of_vol", facts["vol_of_vol"], low, high, provisional=provisional
+    )
     return report

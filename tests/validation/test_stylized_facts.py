@@ -113,3 +113,24 @@ def test_validate_checks_volume_gaps_and_spells_when_it_can():
         "gap_variance_share",
     } <= set(report.metrics)
     assert report.passed, report.summary()
+
+
+def test_daily_facts_see_volatility_regimes_and_leverage():
+    rng = np.random.default_rng(7)
+    calm_then_wild = np.concatenate([rng.standard_normal(1000), 4 * rng.standard_normal(1000)])
+    iid = rng.standard_normal(2000)
+    assert sf.volatility_of_volatility(calm_then_wild) > 0.5 > sf.volatility_of_volatility(iid)
+    assert sf.abs_autocorrelation(calm_then_wild, 20) > 0.2 > sf.abs_autocorrelation(iid, 20)
+    assert abs(sf.skewness(iid)) < 0.15
+    assert sf.skewness(-rng.exponential(size=5000)) < -1.5
+    assert sf.max_drawdown(np.log([100, 120, 60, 90])) == pytest.approx(0.5)
+    falls_raise_vol = np.empty(5000)
+    vol = 1.0
+    for t in range(5000):
+        falls_raise_vol[t] = vol * rng.standard_normal()
+        vol = 1.0 + (1.5 if falls_raise_vol[t] < 0 else 0.0)
+    assert sf.leverage_profile(falls_raise_vol, 1) < -0.2
+    assert set(sf.daily_facts(iid)) == {
+        "daily_kurtosis", "daily_skew", "abs_acf_1d", "abs_acf_5d", "abs_acf_20d",
+        "daily_leverage", "vol_of_vol",
+    }  # fmt: skip

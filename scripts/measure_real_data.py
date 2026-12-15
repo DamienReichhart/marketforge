@@ -189,6 +189,12 @@ def main() -> None:
     ap.add_argument("files", nargs="+", type=Path)
     ap.add_argument("--name", required=True)
     ap.add_argument("--window-days", type=int, default=14)
+    ap.add_argument(
+        "--windows-out",
+        type=Path,
+        help="also write every window's statistics here (JSON lines, appended), "
+        "to take percentiles over many instruments and months",
+    )
     args = ap.parse_args()
 
     df = pd.concat([load(p) for p in sorted(args.files)], ignore_index=True)
@@ -202,6 +208,10 @@ def main() -> None:
         if len(g) > 0.5 * args.window_days * 390
     ]
     stats = [window_stats(w) for w in windows]
+    if args.windows_out:
+        with args.windows_out.open("a", encoding="utf-8") as fh:
+            for s in stats:
+                fh.write(json.dumps({"name": args.name, **s}) + "\n")
     keys = sorted({k for s in stats for k in s})
     summary = {
         "name": args.name,
@@ -214,6 +224,10 @@ def main() -> None:
                 "median": float(np.median([s[k] for s in stats if k in s])),
                 "min": float(np.min([s[k] for s in stats if k in s])),
                 "max": float(np.max([s[k] for s in stats if k in s])),
+                # The reference stores the 5th to 95th percentile over every
+                # window of every file: combine them with --windows-out.
+                "p5": float(np.percentile([s[k] for s in stats if k in s], 5)),
+                "p95": float(np.percentile([s[k] for s in stats if k in s], 95)),
             }
             for k in keys
         },

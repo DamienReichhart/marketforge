@@ -2,8 +2,13 @@ import numpy as np
 
 import marketforge as mf
 from marketforge.domain.markets import MarketType
-from marketforge.validation.reference import REFERENCES, bands_for
-from marketforge.validation.report import ValidationReport, validate_returns
+from marketforge.validation.reference import (
+    DAILY_REFERENCES,
+    REFERENCES,
+    bands_for,
+    daily_bands_for,
+)
+from marketforge.validation.report import ValidationReport, validate_daily, validate_returns
 
 
 def test_report_flags_gaussian_as_too_thin_for_crypto():
@@ -55,3 +60,29 @@ def test_spread_checks_flag_absurd_levels_and_spreads_that_narrow_in_turbulence(
     moves = np.log(frame["close"] / frame["open"]).abs().rolling(30).mean().fillna(0)
     inverted = frame.assign(spread=frame["close"] * 1e-4 / (1 + 2000 * moves))
     assert not mf.validate(inverted, "crypto").get("spread_widening").passed
+
+
+def test_daily_checks_tell_a_real_looking_series_from_iid_noise():
+    # A daily GARCH with leverage passes the daily facts; iid normal days have
+    # no volatility memory, no leverage and a constant volatility.
+    rng = np.random.default_rng(4)
+    n = 3000
+    r, h = np.empty(n), 1.0
+    for t in range(n):
+        r[t] = np.sqrt(h) * rng.standard_t(6) * 0.01
+        h = 0.03 + 0.85 * h + (0.04 + 0.12 * (r[t] < 0)) * (r[t] / 0.01) ** 2
+    garch = validate_daily(np.exp(np.cumsum(r)), MarketType.STOCKS)
+    iid = validate_daily(np.exp(np.cumsum(rng.standard_normal(n) * 0.01)), MarketType.STOCKS)
+    assert garch.passed, garch.summary()
+    assert not iid.get("abs_acf_5d").passed
+    assert not iid.get("daily_leverage").passed
+    assert not iid.get("vol_of_vol").passed
+    assert "provisional" in garch.summary()  # stock bands come from indices
+
+
+def test_daily_references_are_measured_and_ordered():
+    for market, ref in DAILY_REFERENCES.items():
+        for name in ("daily_kurtosis", "daily_skew", "abs_acf_1d", "daily_leverage", "vol_of_vol"):
+            low, mid, high = getattr(ref, name)
+            assert low <= mid <= high, (market, name)
+        assert daily_bands_for(market).daily_leverage_max <= 0.05
