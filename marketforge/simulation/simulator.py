@@ -466,23 +466,29 @@ class MarketSimulator:
         world: np.ndarray,
         stressed: bool,
         market: np.ndarray | None = None,
-    ) -> tuple[np.ndarray, np.ndarray]:
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Correlated shocks of the active factors, tied to the global shock ``world``,
-        and the market's shock along its global direction (unit variance), row by row.
+        the market's shock along its global direction (unit variance), row by row,
+        and the active factors' correlated shocks before that tie.
 
         With ``market``, the direction's part not the world's is that shared
         shock (the stock market's). Always computed market-wide, then the
         active factors are taken.
         """
-        full = correlated_shocks(z, chi2, self._cholesky, self._nu)
+        raw = correlated_shocks(z, chi2, self._cholesky, self._nu)
         calm_or_not = np.full(world.shape, stressed)
-        full = self._mixing.apply(full, world, calm_or_not, market)
+        full = self._mixing.apply(raw, world, calm_or_not, market)
         if market is None:
             direction = np.sum(full * self._mixing.weights, axis=1)  # no BLAS: any row count
         else:  # exactly what the forex market computes for its index CFDs
             direction = self._mixing.direction(world, calm_or_not, market)
-        active = full if self._all_factors else np.ascontiguousarray(full[:, self._factors])
-        return active, direction
+        if self._all_factors:
+            return full, direction, raw
+        return (
+            np.ascontiguousarray(full[:, self._factors]),
+            direction,
+            np.ascontiguousarray(raw[:, self._factors]),
+        )
 
     def _select_factors(self, draws: np.ndarray, rows: np.ndarray) -> np.ndarray:
         """Rows ``rows`` and the active factors' columns of a market-wide draw."""
@@ -754,7 +760,7 @@ class MarketSimulator:
             # The stock market's common move and stress shock are shared draws.
             market_shock = stock_market_shocks(self.seed, day)[session.rows]
             m_stress = stock_market_stress_shocks(self.seed, day)
-        z_session, direction_session = self._correlated(
+        z_session, direction_session, raw_session = self._correlated(
             z_all[session.rows], chi_all[session.rows], world[session.rows], stressed, market_shock
         )
         z = session.rows_of(z_session)
@@ -780,9 +786,13 @@ class MarketSimulator:
             # An index CFD moves with the stocks round the clock: their common
             # move, by its share of it, and a part of its own. Out of NYSE
             # hours it is what their next open's gap adds up (closure_shock).
+            # Its own part is its correlated shock before the world's tie (the
+            # stocks' move already holds the world's), so the fitted matrix
+            # still ties it to the other indices and to currencies, and its
+            # variance stays 1.
             idx = self._index_factors
             rho = self._index_tracking
-            own = z_all[np.ix_(rows, self._factors[idx])]
+            own = session.rows_of(raw_session)[:, idx]
             z[:, idx] = rho * stock.direction[rows, None] + np.sqrt(1.0 - rho * rho) * own
         if stress.any() or (index_stress is not None and index_stress.any()):
             # A day of calm regimes needs no stress shocks at all.
@@ -866,7 +876,7 @@ class MarketSimulator:
                             for p, t in zip(prev[gap_rows], ts[gap_rows], strict=True)
                         ]
                     )
-                zg, gap_direction = self._correlated(
+                zg, gap_direction, zg_raw = self._correlated(
                     z_gap[:k], chi_gap[:k], closed_world, stressed, closed_market
                 )
                 if stock is not None:
@@ -883,8 +893,7 @@ class MarketSimulator:
                     )
                     idx = self._index_factors
                     rho = self._index_tracking
-                    own = z_gap[:k][:, self._factors[idx]]
-                    zg[:, idx] = rho * moved[:, None] + np.sqrt(1.0 - rho * rho) * own
+                    zg[:, idx] = rho * moved[:, None] + np.sqrt(1.0 - rho * rho) * zg_raw[:, idx]
                 var_units = closure_variance(closed[gap_rows], self.spec.defaults)
                 level = np.sqrt(h[gap_rows]) * vol_m[gap_rows, None]
                 gap = (
