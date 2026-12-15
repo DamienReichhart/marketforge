@@ -40,18 +40,21 @@ from __future__ import annotations
 import functools
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 
 from marketforge.calendars.trading_calendar import TradingCalendar, get_calendar
 from marketforge.config.defaults import get_market_defaults
+from marketforge.config.model_params import DailyVolatilityParams
 from marketforge.domain.bars import Bars
 from marketforge.domain.markets import MarketType
 from marketforge.domain.time import MINUTES_PER_DAY, SECONDS_PER_DAY
+from marketforge.simulation import daily_volatility
 from marketforge.simulation.annualisation import closure_variance, effective_minutes_per_year
 from marketforge.simulation.anomalies import inject_anomalies
 from marketforge.simulation.chain import ChainState, RegimeChain
+from marketforge.simulation.daily_volatility import STRESS_LOADING
 from marketforge.simulation.earnings import (
     BOOST_HORIZON,
     EARNINGS_MOVE_DAYS,
@@ -76,6 +79,8 @@ from marketforge.simulation.macro import (
     global_stress_shocks,
     macro_state,
     macro_trends,
+    stock_market_shocks,
+    stock_market_stress_shocks,
 )
 from marketforge.simulation.pegs import market_pegs, peg_factors
 from marketforge.simulation.projection import Projection, SessionShape
@@ -93,8 +98,6 @@ from marketforge.simulation.spread import minutes_since_reopen, quoted_spread
 _MARKET_STREAM = {MarketType.CRYPTO: 1, MarketType.FOREX: 2, MarketType.STOCKS: 3}
 # Max session opens (gaps) a calendar can produce within one UTC day.
 _MAX_GAPS_PER_DAY = 4
-# Loading of the most exposed series on the main factor in stressed regimes.
-STRESS_LOADING = 0.95
 # Below 1, pulls weakly exposed series towards that loading too: in a crash
 # even a loosely correlated coin moves with BTC.
 STRESS_COMPRESSION = 0.3
@@ -104,6 +107,33 @@ _MEAN_ABS_Z = float(np.sqrt(2.0 / np.pi))
 _UNIT_UNIFORM = float(np.sqrt(12.0))  # scales U(-1/2, 1/2) to unit variance
 _VAR_ABS_Z = 1.0 - 2.0 / np.pi
 _Z_CLIP = 10.0
+# An index CFD's correlation with the stock market's common move, by its
+# share of it (the S&P 500's: 1).
+_INDEX_TRACKING = 0.97
+# Its share of a weekday's variance in NYSE hours (the S&P 500: about 0.7,
+# the rest overnight), and the volatility multipliers that give it: the
+# stocks' 390 minutes then hold 0.7 of the forex day's 1440, the other
+# 1050 the rest.
+_INDEX_SESSION_SHARE = 0.7
+_INDEX_SESSION = float(np.sqrt(_INDEX_SESSION_SHARE * 1440 / 390))
+_INDEX_NIGHT = float(np.sqrt((1.0 - _INDEX_SESSION_SHARE) * 1440 / 1050))
+
+
+def _market_rng(seed: int, market: MarketType, day: int, stream: int) -> np.random.Generator:
+    seq = np.random.SeedSequence([seed, _MARKET_STREAM[market], day, stream])
+    return np.random.Generator(np.random.PCG64(seq))
+
+
+class _StockDay(NamedTuple):
+    """The stock market's day, minute by minute, as the forex market follows it."""
+
+    trend: np.ndarray  # its regime's trend multiplier
+    level: np.ndarray  # its regime's volatility multiplier
+    open: np.ndarray  # NYSE open
+    stress: np.ndarray  # its regime's stress share
+    multiplier: float  # its daily volatility
+    direction: np.ndarray  # its common move (unit variance)
+    common: np.ndarray  # its stress shock
 
 
 @dataclass
@@ -119,6 +149,12 @@ class _State:
     spell_left: float = 0.0  # open minutes left in the current regime spell
     noise: np.ndarray | None = None  # (Fa,) microstructure noise of the last close
     slow: np.ndarray | None = None  # (Fa,) log slow volatility of each active factor
+    daily: float = 0.0  # the market's daily log volatility
+    daily_signal: float | None = None  # the last simulated day's standardised move
+    # The stock market's daily volatility, which index CFDs follow (forex).
+    stock_daily: float = 0.0
+    stock_daily_signal: float | None = None
+    stock_last_timestamp: int | None = None  # its last open minute
 
 
 class MarketSimulator:
@@ -218,6 +254,11 @@ class MarketSimulator:
         # the stocks are (ADR 0016).
         self._stocks: RegimeChain | None = None
         self._stocks_state: ChainState | None = None
+        # The stock market's common move is drawn from shared streams, so the
+        # forex market can move its index CFDs with it (and replay its daily
+        # volatility): see _stock_market.
+        self._shares_stock_moves = spec.market == MarketType.STOCKS
+        self._stock_daily: DailyVolatilityParams | None = None
         self._vol_of = np.zeros(fa.size, dtype=np.int64)  # every factor: the market's regime
         if spec.market == MarketType.FOREX:
             shares = stock_market_shares(structure.factors)[fa]
@@ -248,6 +289,15 @@ class MarketSimulator:
                 )
                 self._stocks_state = self._stocks.initial
                 self._stocks_calendar = get_calendar(MarketType.STOCKS)
+                self._stocks_defaults = stocks
+                self._stocks_seasonality = get_seasonality(MarketType.STOCKS)
+                self._stocks_mixing = global_mixing(
+                    np.eye(1), np.ones(1), stocks.global_coupling
+                )  # only its coupling is used: the direction is a unit shock
+                self._index_tracking = _INDEX_TRACKING * np.clip(held, -1.0, 1.0)
+                self._stock_daily = stocks.daily_volatility
+                if self._stock_daily is not None:
+                    self._stock_offset = daily_volatility.offset(self._stock_daily)
         self._trend = np.array(trends)  # (K, Fa): the market's trend, then the stock market's
         # Stress pulls shocks onto the same factor, with loadings stretched
         # towards 0.95 for every series: co-movement intensifies.
@@ -264,6 +314,8 @@ class MarketSimulator:
         self._mixing = global_mixing(spec.factor_correlation, direction, d.global_coupling)
         self._noise = float(d.microstructure_noise)
         self._slow_std = float(d.slow_volatility)
+        self._daily = d.daily_volatility
+        self._daily_offset = 0.0 if self._daily is None else daily_volatility.offset(self._daily)
         self._slow_phi = 0.5 ** (1.0 / float(d.slow_volatility_days))
         # The world's bull and bear markets move each factor along its share
         # of the global direction, by as much as the market is coupled to it.
@@ -355,6 +407,11 @@ class MarketSimulator:
             "spell_left": float(st.spell_left),
             "noise": None if st.noise is None else st.noise.tolist(),
             "slow": None if st.slow is None else st.slow.tolist(),
+            "daily": float(st.daily),
+            "daily_signal": st.daily_signal,
+            "stock_daily": float(st.stock_daily),
+            "stock_daily_signal": st.stock_daily_signal,
+            "stock_last_timestamp": st.stock_last_timestamp,
             # The stock market's regime chain, which index CFDs follow (forex).
             "stock_regime": None if self._stocks_state is None else list(self._stocks_state),
         }
@@ -390,20 +447,39 @@ class MarketSimulator:
             slow=None
             if snapshot.get("slow") is None
             else np.asarray(snapshot["slow"], dtype=float),
+            daily=float(snapshot.get("daily", 0.0)),
+            daily_signal=snapshot.get("daily_signal"),
+            stock_daily=float(snapshot.get("stock_daily", 0.0)),
+            stock_daily_signal=snapshot.get("stock_daily_signal"),
+            stock_last_timestamp=snapshot.get("stock_last_timestamp"),
             **arrays,
         )
 
     # ------------------------------------------------------------- helpers
     def _correlated(
-        self, z: np.ndarray, chi2: np.ndarray, world: np.ndarray, stressed: bool
-    ) -> np.ndarray:
-        """Correlated shocks of the active factors, tied to the global shock ``world``.
+        self,
+        z: np.ndarray,
+        chi2: np.ndarray,
+        world: np.ndarray,
+        stressed: bool,
+        market: np.ndarray | None = None,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Correlated shocks of the active factors, tied to the global shock ``world``,
+        and the market's shock along its global direction (unit variance), row by row.
 
-        Always computed market-wide, then the active factors are taken.
+        With ``market``, the direction's part not the world's is that shared
+        shock (the stock market's). Always computed market-wide, then the
+        active factors are taken.
         """
         full = correlated_shocks(z, chi2, self._cholesky, self._nu)
-        full = self._mixing.apply(full, world, np.full(world.shape, stressed))
-        return full if self._all_factors else np.ascontiguousarray(full[:, self._factors])
+        calm_or_not = np.full(world.shape, stressed)
+        full = self._mixing.apply(full, world, calm_or_not, market)
+        if market is None:
+            direction = np.sum(full * self._mixing.weights, axis=1)  # no BLAS: any row count
+        else:  # exactly what the forex market computes for its index CFDs
+            direction = self._mixing.direction(world, calm_or_not, market)
+        active = full if self._all_factors else np.ascontiguousarray(full[:, self._factors])
+        return active, direction
 
     def _select_factors(self, draws: np.ndarray, rows: np.ndarray) -> np.ndarray:
         """Rows ``rows`` and the active factors' columns of a market-wide draw."""
@@ -418,8 +494,7 @@ class MarketSimulator:
         return np.asarray(draws[np.ix_(rows, self._inst)])
 
     def _day_rng(self, day: int, stream: int) -> np.random.Generator:
-        seq = np.random.SeedSequence([self.seed, _MARKET_STREAM[self.spec.market], day, stream])
-        return np.random.Generator(np.random.PCG64(seq))
+        return _market_rng(self.seed, self.spec.market, day, stream)
 
     def _earnings(
         self,
@@ -456,6 +531,17 @@ class MarketSimulator:
             gap[0] += jumps  # the session's first open is its first gap
         return boost, gap
 
+    def _daily_multiplier(self, day: int) -> float:
+        """Advance the market's daily log volatility past the last simulated day; its multiplier."""
+        st = self._state
+        if self._daily is None:
+            return 1.0
+        if st.daily_signal is not None:
+            eta = float(self._day_rng(day, 7).standard_normal())
+            st.daily = daily_volatility.advance(self._daily, st.daily, st.daily_signal, eta)
+            st.daily_signal = None
+        return float(np.exp(st.daily - self._daily_offset))
+
     def _slow_volatility(self, day: int) -> np.ndarray:
         """Advance each factor's slow log volatility by a day; its multiplier, of mean square 1."""
         st = self._state
@@ -467,18 +553,19 @@ class MarketSimulator:
         st.slow = x
         return np.asarray(np.exp(x - self._slow_std**2))
 
-    def _stock_regime(
-        self, day: int, day_ts: np.ndarray, start: int, end: int
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
-        """The stock market's trend and volatility multipliers at every minute of
-        the day, whether NYSE is open then, and the stocks' stress share, or
-        None when no active factor follows it.
+    def _stock_market(self, day: int, day_ts: np.ndarray, start: int, end: int) -> _StockDay | None:
+        """The stock market's day, as the forex market sees it, or None when no
+        active factor follows it.
 
-        The stock simulator's own chain, run over the same minutes: its open
-        minutes within the range.
+        Its regime chain, run over the same minutes as the stock simulator's
+        (its open minutes within the range), its common move and stress shock
+        from the shared streams, and its daily volatility, replayed exactly:
+        the signal of each session from those, the day's draw from the stock
+        market's own stream.
         """
         if self._stocks is None or self._stocks_state is None:
             return None
+        st = self._state
         open_ = self._stocks_calendar.open_mask(day_ts) & (day_ts >= start) & (day_ts < end)
         rows = np.nonzero(open_)[0]
         stressed = macro_state(self.seed, day) == STRESSED
@@ -488,7 +575,82 @@ class MarketSimulator:
         trend, level = np.zeros(MINUTES_PER_DAY), np.ones(MINUTES_PER_DAY)
         share = np.zeros(MINUTES_PER_DAY)
         trend[rows], level[rows], share[rows] = drift, vol, self._stocks_stress[regimes]
-        return trend, level, open_, share
+        calm_or_not = np.full(MINUTES_PER_DAY, stressed)
+        mixing = self._stocks_mixing
+        direction = mixing.direction(
+            global_shocks(self.seed, day), calm_or_not, stock_market_shocks(self.seed, day)
+        )
+        common = mixing.direction(
+            global_stress_shocks(self.seed, day),
+            calm_or_not,
+            stock_market_stress_shocks(self.seed, day),
+        )
+        multiplier = 1.0
+        if self._stock_daily is not None:
+            if rows.size and st.stock_daily_signal is not None:
+                eta = float(_market_rng(self.seed, MarketType.STOCKS, day, 7).standard_normal())
+                st.stock_daily = daily_volatility.advance(
+                    self._stock_daily, st.stock_daily, st.stock_daily_signal, eta
+                )
+                st.stock_daily_signal = None
+            multiplier = float(np.exp(st.stock_daily - self._stock_offset))
+            if rows.size:
+                st.stock_daily_signal = self._stock_signal(
+                    day_ts[rows], vol, share[rows], direction[rows], common[rows], stressed
+                )
+        if rows.size:
+            st.stock_last_timestamp = int(day_ts[rows[-1]])
+        return _StockDay(trend, level, open_, share, multiplier, direction, common)
+
+    def _index_level(
+        self,
+        ts: np.ndarray,
+        season: np.ndarray,
+        vol_m: np.ndarray,
+        stock: _StockDay,
+        rows: np.ndarray,
+    ) -> np.ndarray:
+        """The volatility of the index CFDs, relative to the forex seasonality ``season``.
+
+        In NYSE hours the stock market's regime and intraday shape, and
+        :data:`_INDEX_SESSION_SHARE` of a day's variance; out of them, flat,
+        with the forex regime. A weekday's variance is what the forex
+        seasonality gives it, so the catalog volatility holds.
+        """
+        nyse = stock.open[rows]
+        level = _INDEX_NIGHT / season * vol_m
+        if nyse.any():
+            shape = self._stocks_seasonality.factor_and_volume_log(ts[nyse])[0]
+            level[nyse] = _INDEX_SESSION * shape / season[nyse] * stock.level[rows[nyse]]
+        return np.asarray(level)
+
+    def _stock_signal(
+        self,
+        ts: np.ndarray,
+        vol: np.ndarray,
+        stress: np.ndarray,
+        direction: np.ndarray,
+        common: np.ndarray,
+        stressed: bool,
+    ) -> float:
+        """The stock market's day signal, as the stock simulator computes it."""
+        st = self._state
+        weight = self._stocks_seasonality.factor_and_volume_log(ts)[0] * vol
+        gap_weight, gap_direction = np.empty(0), np.empty(0)
+        last = st.stock_last_timestamp
+        closed = 0 if last is None else int((int(ts[0]) - last) // 60 - 1)
+        if closed > 0 and last is not None:
+            first, final = last // 60 + 1, int(ts[0]) // 60 - 1
+            var_units = closure_variance(np.array([closed]), self._stocks_defaults)
+            gap_weight = vol[:1] * np.sqrt(var_units)
+            gap_direction = self._stocks_mixing.direction(
+                np.array([closure_shock(self.seed, first, final)]),
+                np.array([stressed]),
+                np.array([closure_shock(self.seed, first, final, stocks=True)]),
+            )
+        return daily_volatility.day_signal(
+            weight, direction, stress, common, gap_weight, gap_direction
+        )
 
     def _last_report(self, symbol: str, today: int) -> int | None:
         """The latest report of ``symbol`` in the days before ``today`` whose effects last."""
@@ -518,7 +680,7 @@ class MarketSimulator:
         day_ts = day * SECONDS_PER_DAY + 60 * np.arange(MINUTES_PER_DAY, dtype=np.int64)
         session_mask = self.calendar.open_mask(day_ts)
         rows = np.nonzero(session_mask & (day_ts >= start) & (day_ts < end))[0]
-        stock = self._stock_regime(day, day_ts, start, end)  # even on a day this market is shut
+        stock = self._stock_market(day, day_ts, start, end)  # even on a day this market is shut
         if rows.size == 0:
             return None
         # Matrix products go through BLAS, and some BLAS builds (Accelerate on
@@ -547,25 +709,41 @@ class MarketSimulator:
 
         stressed = macro_state(self.seed, day) == STRESSED
         world = global_shocks(self.seed, day)
-        z = session.rows_of(
-            self._correlated(
-                z_all[session.rows], chi_all[session.rows], world[session.rows], stressed
-            )
+        market_shock = None
+        if self._shares_stock_moves:
+            # The stock market's common move and stress shock are shared draws.
+            market_shock = stock_market_shocks(self.seed, day)[session.rows]
+            m_stress = stock_market_stress_shocks(self.seed, day)
+        z_session, direction_session = self._correlated(
+            z_all[session.rows], chi_all[session.rows], world[session.rows], stressed, market_shock
         )
+        z = session.rows_of(z_session)
+        direction = session.rows_of(direction_session[:, None])[:, 0]
 
         regimes, drift_m, vol_m, after = self._chain.advance(
             day, rows, stressed, ChainState(st.regime, st.spell_left, st.drift_mult, st.vol_mult)
         )
         st.regime, st.spell_left, st.drift_mult, st.vol_mult = after
+        season, volume_season = self.seasonality.factor_and_volume_log(ts)
         if stock is None:
             trend_m, level_m = drift_m[:, None], vol_m[:, None]
         else:
-            stock_trend, stock_level, nyse, _ = stock
-            trend_m = np.column_stack((drift_m, stock_trend[rows]))
-            level_m = np.column_stack((vol_m, np.where(nyse[rows], stock_level[rows], vol_m)))
+            trend_m = np.column_stack((drift_m, stock.trend[rows]))
+            level_m = np.column_stack((vol_m, self._index_level(ts, season, vol_m, stock, rows)))
         stress = self._stress[regimes]
-        nyse_rows = None if stock is None else stock[2][rows]
-        index_stress = None if stock is None else np.where(stock[2][rows], stock[3][rows], 0.0)
+        common = np.zeros(rows.size)
+        nyse_rows = None if stock is None else stock.open[rows]
+        index_stress = (
+            None if stock is None else np.where(stock.open[rows], stock.stress[rows], 0.0)
+        )
+        if stock is not None:
+            # An index CFD moves with the stocks round the clock: their common
+            # move, by its share of it, and a part of its own. Out of NYSE
+            # hours it is what their next open's gap adds up (closure_shock).
+            idx = self._index_factors
+            rho = self._index_tracking
+            own = z_all[np.ix_(rows, self._factors[idx])]
+            z[:, idx] = rho * stock.direction[rows, None] + np.sqrt(1.0 - rho * rho) * own
         if stress.any() or (index_stress is not None and index_stress.any()):
             # A day of calm regimes needs no stress shocks at all.
             scale = (
@@ -580,22 +758,35 @@ class MarketSimulator:
             common = c * shared + np.sqrt(1.0 - c * c) * m_stress[rows]
             calm = z
             z = stressed_shocks(z, stress, scale, common, self._stress_loading)
-            if nyse_rows is not None and index_stress is not None and index_stress.any():
+            if stock is not None:  # index CFDs: the stock market's stress only
+                z[:, self._index_factors] = calm[:, self._index_factors]
+            if (
+                stock is not None
+                and nyse_rows is not None
+                and index_stress is not None
+                and index_stress.any()
+            ):
                 # During NYSE hours an index CFD is stressed when the stocks
-                # are, onto the world's stress shock, as theirs are.
+                # are, onto their stress shock.
                 nyse = np.nonzero(nyse_rows)[0]
                 idx = self._index_factors
                 z[np.ix_(nyse, idx)] = stressed_shocks(
                     calm[np.ix_(nyse, idx)],
                     index_stress[nyse],
                     scale[nyse],
-                    shared[nyse],
+                    stock.common[rows[nyse]],
                     self._index_stress_loading,
                 )
         h, st.garch_variance, st.garch_shock = gjr_garch(
             z, *self._garch, st.garch_variance, st.garch_shock
         )
-        season, volume_season = self.seasonality.factor_and_volume_log(ts)
+        # The day's volatility: each factor's own slow volatility, times the
+        # market's daily volatility, set by the days before this one.
+        slow = self._slow_volatility(day)
+        day_scale = slow * self._daily_multiplier(day)
+        if stock is not None:  # index CFDs: the stock market's daily volatility
+            idx = self._index_factors
+            day_scale[idx] = slow[idx] * stock.multiplier
 
         # Gaps after closures: at most a few rows a day.
         # intp, not int64: it is what np.nonzero returns below, so both paths
@@ -603,6 +794,8 @@ class MarketSimulator:
         # from pinning the narrower type inferred from this placeholder.
         gap_rows: np.ndarray = np.empty(0, dtype=np.intp)
         gap = np.empty((0, self._sigma.size))
+        gap_weight = np.empty(0)
+        gap_direction = np.empty(0)
         prev_close_day = (
             None
             if st.last_timestamp is None
@@ -623,16 +816,49 @@ class MarketSimulator:
                         for p, t in zip(prev[gap_rows], ts[gap_rows], strict=True)
                     ]
                 )
-                zg = self._correlated(z_gap[:k], chi_gap[:k], closed_world, stressed)
+                closed_market = None
+                if self._shares_stock_moves:
+                    closed_market = np.array(
+                        [
+                            closure_shock(self.seed, int(p // 60) + 1, int(t // 60) - 1, True)
+                            for p, t in zip(prev[gap_rows], ts[gap_rows], strict=True)
+                        ]
+                    )
+                zg, gap_direction = self._correlated(
+                    z_gap[:k], chi_gap[:k], closed_world, stressed, closed_market
+                )
+                if stock is not None:
+                    # An index CFD's gap is what the stocks did meanwhile.
+                    moved = self._stocks_mixing.direction(
+                        closed_world,
+                        np.full(k, stressed),
+                        np.array(
+                            [
+                                closure_shock(self.seed, int(p // 60) + 1, int(t // 60) - 1, True)
+                                for p, t in zip(prev[gap_rows], ts[gap_rows], strict=True)
+                            ]
+                        ),
+                    )
+                    idx = self._index_factors
+                    rho = self._index_tracking
+                    own = z_gap[:k][:, self._factors[idx]]
+                    zg[:, idx] = rho * moved[:, None] + np.sqrt(1.0 - rho * rho) * own
                 var_units = closure_variance(closed[gap_rows], self.spec.defaults)
                 level = np.sqrt(h[gap_rows]) * vol_m[gap_rows, None]
                 gap = (
-                    self._sigma * level * np.sqrt(var_units)[:, None] * zg
+                    self._sigma * day_scale * level * np.sqrt(var_units)[:, None] * zg
                     + self._mu * var_units[:, None]
                 )
+                gap_weight = vol_m[gap_rows] * np.sqrt(var_units)
 
         start_log_price = st.log_price
-        sigma = self._sigma * self._slow_volatility(day)
+        sigma = self._sigma * day_scale
+        if self._daily is not None:
+            # The market's day along its global direction (market-wide
+            # quantities only, see daily_volatility.day_signal).
+            st.daily_signal = daily_volatility.day_signal(
+                season * vol_m, direction, stress, common, gap_weight, gap_direction
+            )
         if self._reports:
             boost, gap = self._earnings(day, ts, gap_rows, gap, prev_close_day)
             sigma = sigma * boost

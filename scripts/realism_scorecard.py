@@ -100,7 +100,7 @@ def _windows(returns: pd.Series, years: int = WINDOW_YEARS) -> list[np.ndarray]:
 def _daily(seed: int, end: int) -> dict[str, list[dict[str, float]]]:
     """Daily facts over four-year windows: per coin, per pair, the stock basket and SPXUSD."""
     span = {"start": f"{START}-01-01", "end": f"{end}-01-01", "seed": seed, "timeframes": "D1"}
-    out: dict[str, list[dict[str, float]]] = {"crypto": [], "forex": [], "stocks": []}
+    out: dict[str, list[dict[str, float]]] = {"crypto": [], "forex": [], "stocks": [], "SPXUSD": []}
     crypto = mf.generate(CRYPTO[:2], **span)
     forex = mf.generate([*FOREX, "SPXUSD"], **span)
     stocks = mf.generate(list(mf.instruments("stocks").index[:BASKET]), **span)
@@ -111,7 +111,7 @@ def _daily(seed: int, end: int) -> dict[str, list[dict[str, float]]]:
     basket = np.log(stocks.panel("close", "D1")).diff().dropna().mean(axis=1)
     spx = np.log(forex["SPXUSD"]["D1"]["close"]).diff().dropna()
     out["stocks"] += [sf.daily_facts(w) for w in _windows(basket)]
-    out["stocks"] += [sf.daily_facts(w) for w in _windows(spx)]
+    out["SPXUSD"] += [sf.daily_facts(w) for w in _windows(spx)]
     return out
 
 
@@ -196,8 +196,11 @@ STRUCTURE_TARGET = {
     "crash: spells a year": (None, 3.0),
     "crash: mean return, in hourly sds": (None, -8.0),
     "crash: share of time": (0.005, 0.03),
-    "daily correlation": (0.9, None),
-    "beta": (0.85, 1.15),
+    # The S&P 500 against an equal-weight basket of 20 large caps, most of
+    # them tech: correlated 0.85-0.95, but the basket is about 1.4 times as
+    # volatile, so the index's beta on it is about 0.9 / 1.4.
+    "daily correlation": (0.85, None),
+    "beta": (0.55, 0.85),
 }
 
 
@@ -223,14 +226,15 @@ def main() -> None:
 
     print(f"Daily facts: median over {WINDOW_YEARS}-year windows and seeds {args.seeds}")
     print("  (real: 25th / 50th / 75th percentile of real windows; crypto min / median / max)")
-    print("  (stocks: an equal-weight basket of 20 stocks, and SPXUSD, against US indices)")
-    for market in ("crypto", "forex", "stocks"):
-        ref = DAILY_REFERENCES[MarketType(market)]
+    print("  (stocks: an equal-weight basket of 20 stocks; SPXUSD alone; both against US indices)")
+    for market in ("crypto", "forex", "stocks", "SPXUSD"):
+        typical = "stocks" if market == "SPXUSD" else market
+        ref = DAILY_REFERENCES[MarketType(typical)]
         rows = [w for d in daily for w in d[market]]
         print(f"  {market}: {len(rows)} windows")
         for key in rows[0]:
             value = float(np.nanmedian([w[key] for w in rows]))
-            low, mid, high = DAILY_TYPICAL.get(market, {}).get(key) or getattr(ref, key)
+            low, mid, high = DAILY_TYPICAL.get(typical, {}).get(key) or getattr(ref, key)
             print(
                 f"    {_verdict(value, low, high)}{key:16s} {value:8.3f}"
                 f"   real {low:7.3f} / {mid:7.3f} / {high:7.3f}"

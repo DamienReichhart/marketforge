@@ -100,8 +100,12 @@ The world-wide hidden state, calm or stressed, shared by every market; while it 
 _Avoid_: global regime (a regime belongs to one market), contagion, risk-off
 
 **Global shock**:
-The common random innovation every market's shocks load on, which links crypto, forex and stocks; index CFDs load on it most.
+The common random innovation every market's shocks load on, which links crypto, forex and stocks.
 _Avoid_: world factor, macro factor, stress (stress acts within one market)
+
+**Daily volatility**:
+A market's volatility level from one day to the next, shared by all its instruments and driven by the days before (in stocks, mostly by falls); what makes a market's calm and turbulent months.
+_Avoid_: slow volatility (each instrument's own drift in volatility), turbulence (the minute's level), regime
 
 **Trend strength**:
 A regime's expected log return over an average spell of the regime, in units of that spell's volatility, along the market's main factor.
@@ -120,7 +124,7 @@ An optional, deliberately unrealistic event layered on top of the base simulatio
 _Avoid_: event, glitch, gap (gaps are not anomalies)
 
 **Turbulence**:
-The market's current volatility level relative to normal (GARCH multiplier times regime multiplier, excluding intraday seasonality); volume rises with it.
+The market's current volatility level relative to normal (daily volatility times GARCH multiplier times regime multiplier, excluding intraday seasonality); volume rises with it.
 _Avoid_: stress, heat
 
 **Tick size**:
