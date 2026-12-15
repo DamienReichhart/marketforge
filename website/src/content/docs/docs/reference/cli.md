@@ -154,7 +154,8 @@ Verifying takes as long as generating the dataset did, and needs as much free sp
 ```bash
 marketforge validate ./eurusd/forex/EURUSD_m1.csv
 marketforge validate ./eurusd                    # every m1 file of a dataset, and long D1 files
-marketforge validate ./eurusd/forex/EURUSD_D1.csv # daily facts: more than 500 days
+marketforge generate -o ./daily --from 2021-01-01 --to 2024-01-01 -i EURUSD -t D1
+marketforge validate ./daily/forex/EURUSD_D1.csv  # daily facts: more than 500 days
 marketforge validate ./eurusd/forex/EURUSD_m1.csv --market forex --json
 ```
 
