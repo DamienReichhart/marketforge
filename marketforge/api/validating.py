@@ -17,19 +17,32 @@ import pandas as pd
 from marketforge.config.loader import load_catalog
 from marketforge.domain.markets import MarketType
 from marketforge.domain.regimes import RegimeType
-from marketforge.validation.report import ValidationReport, validate_ohlcv
+from marketforge.validation.report import (
+    MIN_DAILY_RETURNS,
+    ValidationReport,
+    validate_daily,
+    validate_ohlcv,
+)
 
 _PRICES = ("open", "high", "low", "close")
 # Below a week of stock sessions (5 x 390 minutes) the statistics are noise:
 # a 30-minute file failed on kurtosis alone.
 MIN_CANDLES = 1950
+# A D1 candle opens each day; across a weekend or holiday the next is further on.
+_DAY_MINUTES = 1440 - 60  # DST shifts a stock's daily candle by an hour
 
 
 def validate(
     data: pd.DataFrame | str | os.PathLike[str], market: str | MarketType | None = None
 ) -> ValidationReport:
     """
-    Check m1 candles against the stylized facts of a market.
+    Check m1 or D1 candles against the stylized facts of a market.
+
+    m1 candles are checked against the minute facts (a fortnight is enough);
+    D1 candles against the daily-horizon facts (volatility memory over weeks,
+    the leverage effect over days, calm and turbulent months, daily tails),
+    which need at least :data:`~marketforge.validation.report.MIN_DAILY_RETURNS`
+    daily candles: about two years of stock sessions.
 
     Args:
         data: A DataFrame with ``open``, ``high``, ``low`` and ``close`` columns
@@ -44,9 +57,9 @@ def validate(
         explains it.
 
     Raises:
-        ValueError: if the candles are not m1 (the bands only describe minute
-            returns), fewer than :data:`MIN_CANDLES` (a week of stock
-            sessions), a price column is missing, or the market is unknown.
+        ValueError: if the candles are neither m1 nor D1, too few (for m1,
+            :data:`MIN_CANDLES`, a week of stock sessions), a price column is
+            missing, or the market is unknown.
     """
     if isinstance(data, pd.DataFrame):
         frame, source = data, "the DataFrame"
@@ -74,10 +87,22 @@ def validate(
     if len(frame) < 2:
         raise ValueError(f"{source} holds {len(frame)} candle(s); nothing to validate")
     spacing = _minutes_between_candles(frame)
+    if spacing is not None and spacing >= _DAY_MINUTES:
+        if spacing > 2 * _DAY_MINUTES:  # at most a weekday's gap between two D1 candles
+            raise ValueError(
+                f"{source} holds candles {spacing:g} minutes apart; the validation bands "
+                "describe m1 and D1 candles only"
+            )
+        if len(frame) <= MIN_DAILY_RETURNS:
+            raise ValueError(
+                f"{source} holds {len(frame):,} daily candle(s); daily validation needs more "
+                f"than {MIN_DAILY_RETURNS:,} (about two years of stock sessions)"
+            )
+        return validate_daily(frame["close"].to_numpy(dtype=float), market_type)
     if spacing is not None and spacing != 1:
         raise ValueError(
             f"{source} holds {spacing:g}-minute candles; the validation bands describe m1 "
-            "candles only"
+            "and D1 candles only"
         )
     if len(frame) < MIN_CANDLES:
         raise ValueError(

@@ -30,7 +30,7 @@ The supported API is what `import marketforge` exposes, listed on this page. Mod
 | [`verify()`](#verify) | Regenerates a dataset and compares every file with it. |
 | [`resample()`](#resample) | Aggregates `m1` candles into any timeframe on the market's clock. |
 | [`estimate()`](#estimate) | Files, rows, size, memory and time of a generation, without running it. |
-| [`validate()`](#validate) | Checks `m1` candles against the stylized facts of real markets. |
+| [`validate()`](#validate) | Checks `m1` or `D1` candles against the stylized facts of real markets. |
 | [`calibrate()`](#calibrate) | Fits instruments to your own `m1` files and returns overrides. |
 | [`export()`](#export) | Writes a dataset in a backtesting engine's file layout (freqtrade, LEAN). |
 | [`instruments()`](#instruments) | The catalog as a DataFrame. |
@@ -213,7 +213,7 @@ print(plan.files, plan.rows, plan.disk_bytes / 1e9, plan.wall_seconds(jobs=3))
 mf.validate(data, market=None) -> ValidationReport
 ```
 
-Checks `m1` candles against a market's validation bands. `data` is a DataFrame with `open`, `high`, `low` and `close` columns, or the path of a CSV, Parquet or Feather file; a `spread` column, when present, is checked too. `market` may be omitted for a file MarketForge wrote, whose path names it. Raises `ValueError` if the candles are not `m1`, there are fewer than 1,950 of them (a week of stock sessions, below which the statistics are noise), a price column is missing or the market is unknown. Returns a [`ValidationReport`](#validationreport). See [Validation](../../guides/validation/).
+Checks `m1` or `D1` candles against a market's validation bands: minute facts for `m1`, daily-horizon facts (daily tails, volatility memory over weeks, leverage over days, calm and turbulent months) for `D1`. `data` is a DataFrame with `open`, `high`, `low` and `close` columns, or the path of a CSV, Parquet or Feather file; a `spread` column, when present, is checked too. `market` may be omitted for a file MarketForge wrote, whose path names it. Raises `ValueError` if the candles are neither `m1` nor `D1`, there are too few of them (1,950 `m1` candles, a week of stock sessions, or more than 500 `D1` candles, below which the statistics are noise), a price column is missing or the market is unknown. Returns a [`ValidationReport`](#validationreport). See [Validation](../../guides/validation/).
 
 ## calibrate()
 
@@ -357,7 +357,7 @@ print(report.passed, kurtosis.value, (kurtosis.low, kurtosis.high))
 
 | Exception | When |
 | --- | --- |
-| `ValueError` | An invalid argument: an unknown instrument, market or timeframe, a bad range, an invalid override file (its subclass `OverrideError`), candles that are not `m1` for `validate()`, a directory that is not a dataset. |
+| `ValueError` | An invalid argument: an unknown instrument, market or timeframe, a bad range, an invalid override file (its subclass `OverrideError`), candles that are neither `m1` nor `D1` for `validate()`, a directory that is not a dataset. |
 | `TypeError` | A seed that is not an integer; `seed=` passed to `generate_many()`; an argument 5.0 renamed (below). |
 | `FileExistsError` | `generate_to_disk()` into a directory that holds a dataset, without `overwrite=True`. |
 | `OSError` | Too many output files open at once for the process's limit, raised before anything is generated. See [Performance and scale](../../guides/performance/#open-file-limits). |

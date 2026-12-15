@@ -18,7 +18,9 @@ def test_validate_accepts_generated_frames(btc):
 
 
 def test_validate_refuses_candles_that_are_not_m1(btc, tmp_path):
-    with pytest.raises(ValueError, match="60-minute candles; the validation bands describe m1"):
+    with pytest.raises(
+        ValueError, match="60-minute candles; the validation bands describe m1 and D1"
+    ):
         mf.validate(btc["H1"], "crypto")
     path = tmp_path / "BTCUSD_H1.csv"
     btc["H1"].rename_axis("timestamp").to_csv(path)  # ISO timestamps, as real data often has
@@ -51,3 +53,12 @@ def test_validate_explains_unusable_input(btc):
         mf.validate(btc["m1"].drop(columns=["high"]), "crypto")
     with pytest.raises(ValueError, match="nothing to validate"):
         mf.validate(pd.DataFrame(columns=["open", "high", "low", "close"]), "crypto")
+
+
+def test_validate_checks_daily_candles_against_the_daily_facts():
+    eurusd = mf.generate("EURUSD", start="2018-01-01", end="2021-01-01", seed=2, timeframes="D1")
+    report = mf.validate(eurusd["EURUSD"]["D1"], "forex")
+    assert {"daily_kurtosis", "abs_acf_20d", "daily_leverage", "vol_of_vol"} <= set(report.metrics)
+    assert "provisional bands" not in report.summary()  # measured on real daily closes
+    with pytest.raises(ValueError, match="daily validation needs more than 500"):
+        mf.validate(eurusd["EURUSD"]["D1"].iloc[:300], "forex")

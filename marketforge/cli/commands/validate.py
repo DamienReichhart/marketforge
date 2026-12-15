@@ -13,7 +13,10 @@ from dataclasses import asdict
 from pathlib import Path
 
 import click
+import pyarrow.feather as feather
+import pyarrow.parquet as pq
 
+from marketforge.api.validating import MIN_DAILY_RETURNS
 from marketforge.api.validating import validate as validate_candles
 from marketforge.cli.renamed import renamed_option
 from marketforge.domain.markets import MarketType
@@ -32,18 +35,23 @@ from marketforge.output.manifest import dataset_files
 @click.option("--json", "as_json", is_flag=True, help="Print each file's statistics as JSON.")
 def validate(path: str, market: str | None, as_json: bool) -> None:
     """
-    Check m1 candles against real-market stylized facts (exit 1 on failure).
+    Check m1 or D1 candles against real-market stylized facts (exit 1 on failure).
 
-    PATH is an m1 candle file (CSV, Parquet or Feather) with open, high, low
-    and close columns, or a dataset directory: every m1 file in it.
+    PATH is an m1 or D1 candle file (CSV, Parquet or Feather) with open,
+    high, low and close columns, or a dataset directory: every m1 file in it,
+    and every D1 file long enough for the daily facts (more than 500 days).
     """
     root = Path(path)
     if root.is_dir():
-        files = sorted(p for p in dataset_files(root) if p.stem.endswith("_m1"))
+        files = sorted(
+            p
+            for p in dataset_files(root)
+            if p.stem.endswith("_m1") or (p.stem.endswith("_D1") and _days(p) > MIN_DAILY_RETURNS)
+        )
         if not files:
             raise click.UsageError(
-                f"{root} has no m1 files to validate: the bands describe minute returns. "
-                "Generate with -t m1 (add it to the other timeframes)."
+                f"{root} has no m1 files, nor D1 files of more than {MIN_DAILY_RETURNS} days, "
+                "to validate. Generate with -t m1 (add it to the other timeframes)."
             )
     else:
         files = [root]
@@ -58,7 +66,7 @@ def validate(path: str, market: str | None, as_json: bool) -> None:
             skipped[file] = str(e)  # one unusable file does not stop the others
     if not reports:
         raise click.ClickException(
-            f"No m1 file of {root} could be validated:\n"
+            f"No file of {root} could be validated:\n"
             + "\n".join(f"  {p.relative_to(root).as_posix()}: {why}" for p, why in skipped.items())
         )
     passed = all(r.passed for r in reports.values())
@@ -96,3 +104,13 @@ def validate(path: str, market: str | None, as_json: bool) -> None:
         click.echo(next(iter(reports.values())).summary())
     if not passed:
         raise click.exceptions.Exit(1)
+
+
+def _days(path: Path) -> int:
+    """The number of candles of a D1 file (its rows)."""
+    if path.suffix == ".parquet":
+        return int(pq.ParquetFile(path).metadata.num_rows)
+    if path.suffix in (".feather", ".arrow"):
+        return len(feather.read_table(path, columns=[]))
+    with path.open("rb") as fh:
+        return max(sum(1 for _ in fh) - 1, 0)

@@ -224,3 +224,65 @@ def spell_variation(regime_codes: np.ndarray) -> float:
 
 # Below this many spells the variation is noise: two weeks hold about ten.
 SPELLS_NEEDED = 40
+
+
+# Daily-horizon facts: what years of daily candles show that a fortnight of
+# minutes cannot.
+
+
+def skewness(returns: np.ndarray) -> float:
+    """Sample skewness: negative when the big moves are falls."""
+    x = np.asarray(returns, dtype=float)
+    d = x - x.mean()
+    m2 = float(np.mean(d * d))
+    return float("nan") if x.size < 3 or m2 == 0.0 else float(np.mean(d**3) / m2**1.5)
+
+
+def abs_autocorrelation(returns: np.ndarray, lag: int) -> float:
+    """Autocorrelation of |returns| at ``lag``: how long volatility is remembered."""
+    a = np.abs(np.asarray(returns, dtype=float))
+    return float("nan") if a.size <= 2 * lag else _acf(a, lag)
+
+
+def leverage_profile(returns: np.ndarray, lags: int = 5) -> float:
+    """Mean of corr(r_t, |r_{t+k}|) over k = 1..``lags``: falls raise volatility for days."""
+    r = np.asarray(returns, dtype=float)
+    if r.size <= 4 * lags:
+        return float("nan")
+    a = np.abs(r)
+    return float(np.mean([np.corrcoef(r[:-k], a[k:])[0, 1] for k in range(1, lags + 1)]))
+
+
+def volatility_of_volatility(returns: np.ndarray, block: int = 21) -> float:
+    """Standard deviation of the log realised volatility of blocks of ``block`` returns.
+
+    About 0.15 for a constant volatility over months of daily data (sampling
+    noise alone); real markets have calm and turbulent months, 0.3 to 0.6.
+    """
+    r = np.asarray(returns, dtype=float)
+    n = r.size // block
+    if n < 8:
+        return float("nan")
+    rv = np.sqrt(np.sum(r[: n * block].reshape(n, block) ** 2, axis=1))
+    rv = rv[rv > 0]
+    return float(np.std(np.log(rv))) if rv.size >= 8 else float("nan")
+
+
+def max_drawdown(log_prices: np.ndarray) -> float:
+    """Largest fall from a running peak, as a fraction of the peak (0 to 1)."""
+    x = np.asarray(log_prices, dtype=float)
+    return float(1.0 - np.exp(np.min(x - np.maximum.accumulate(x)))) if x.size else float("nan")
+
+
+def daily_facts(returns: np.ndarray) -> dict[str, float]:
+    """The daily-horizon facts of a series of daily log returns (close to close)."""
+    r = np.asarray(returns, dtype=float)
+    return {
+        "daily_kurtosis": excess_kurtosis(r),
+        "daily_skew": skewness(r),
+        "abs_acf_1d": abs_autocorrelation(r, 1),
+        "abs_acf_5d": abs_autocorrelation(r, 5),
+        "abs_acf_20d": abs_autocorrelation(r, 20),
+        "daily_leverage": leverage_profile(r, 5),
+        "vol_of_vol": volatility_of_volatility(r, 21),
+    }
