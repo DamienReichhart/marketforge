@@ -536,7 +536,7 @@ class MarketSimulator:
         rest = 1.0 - w - share
         # Above p: -log(1 - (u - p) / (1 - p)) = -log(1 - u) + log(1 - p), one
         # logarithm for every minute; the few jumps are redone on their own.
-        out = np.log1p(-u)
+        out: np.ndarray = np.log1p(-u)
         out *= -w / (1.0 - p)
         out += rest + w * np.log1p(-p) / (1.0 - p)
         if p > 0.0:

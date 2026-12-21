@@ -108,7 +108,9 @@ class TradingCalendar:
 
     def anchor_minutes(self, timestamps: np.ndarray) -> np.ndarray:
         """Minutes on the bar-anchored clock: daily bars start at its midnight."""
-        return self.local_minutes(timestamps) + self.anchor_shift
+        local = self.local_minutes(timestamps)  # a fresh array, safe to shift in place
+        np.add(local, self.anchor_shift, out=local)
+        return local
 
     # --------------------------------------------------------------- opening
     def open_mask(self, timestamps: np.ndarray) -> np.ndarray:
