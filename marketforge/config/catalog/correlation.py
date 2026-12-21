@@ -145,7 +145,7 @@ def fit_correlation(
     )
     c, _, _ = _normalised(result.x.reshape(k, k))
     c = (1.0 - RIDGE) * c + RIDGE * np.eye(k)
-    c = (c + c.T) / 2
+    c = np.asarray((c + c.T) / 2, dtype=np.float64)
     np.fill_diagonal(c, 1.0)
     return c
 
