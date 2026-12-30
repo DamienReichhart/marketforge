@@ -13,11 +13,12 @@ import json
 from pathlib import Path
 
 import marketforge as mf
+from marketforge._version import MODEL_REVISION
 
 INSTRUMENT = "BTCUSD"
 MARKET = "crypto"
 START, END = "2024-03-01", "2024-03-11"
-SEED = 25  # ten days that go through every regime, a crash included
+SEED = 570  # picked by eye: ten days through every regime, a crash included, that read clearly
 TIMEFRAME = "H1"
 
 OUT = Path(__file__).resolve().parents[1] / "src" / "samples" / "hero-sample.json"
@@ -37,6 +38,7 @@ def main() -> None:
     report = mf.validate(data[INSTRUMENT]["m1"], MARKET)
     sample = {
         "version": mf.__version__,
+        "model_revision": MODEL_REVISION,
         "instrument": INSTRUMENT,
         "market": MARKET,
         "timeframe": TIMEFRAME,

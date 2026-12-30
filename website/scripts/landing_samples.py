@@ -16,12 +16,14 @@ import json
 import subprocess
 import sys
 import tempfile
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 import marketforge as mf
+from marketforge._version import MODEL_REVISION
 
 OUT = Path(__file__).resolve().parents[1] / "src" / "samples" / "landing-samples.json"
 
@@ -56,15 +58,16 @@ MARKETS = [
     },
 ]
 
-# A long stretch to cut one clean run of each regime from.
+# A stretch long enough to hold several crashes, which come once or twice a year.
 REGIME_SOURCE = {
     "instrument": "BTCUSD",
     "timeframe": "H1",
-    "start": "2024-01-01",
+    "start": "2016-01-01",
     "end": "2024-07-01",
     "seed": 4,
 }
-REGIME_WINDOW = 48
+# Spells of about the same length, so the panels compare: (shortest, longest) in hours.
+REGIME_HOURS = (40, 72)
 
 # The same instrument and range under many seeds: one backtest path versus many.
 PATHS = {
@@ -120,8 +123,13 @@ def market_charts() -> list[dict]:
     return charts
 
 
-def regime_runs() -> dict[str, list]:
-    """For each regime, the candles of its longest run (at most REGIME_WINDOW)."""
+def regime_runs() -> dict:
+    """For each regime, the whole spell of REGIME_HOURS whose return is the median.
+
+    A label states a tendency, not a promise: about one trend_up spell in three
+    falls. The median spell shows what a regime typically does, where the
+    longest one, or a window cut from inside a spell, shows an accident.
+    """
     spec = REGIME_SOURCE
     data = mf.generate(
         spec["instrument"],
@@ -131,27 +139,25 @@ def regime_runs() -> dict[str, list]:
         timeframes=[spec["timeframe"]],
         with_regime=True,
     )
-    rows = candles(data[spec["instrument"]][spec["timeframe"]])
-    best: dict[str, tuple[int, int]] = {}
-    start = 0
-    for i in range(1, len(rows) + 1):
-        if i == len(rows) or rows[i][7] != rows[start][7]:
-            regime = rows[start][7]
-            length = i - start
-            if regime not in best or length > best[regime][1] - best[regime][0]:
-                best[regime] = (start, i)
-            start = i
-    missing = [r for r in REGIMES if r not in best]
+    frame = data[spec["instrument"]][spec["timeframe"]]
+    regime = frame["regime"].astype(str).to_numpy()
+    opens, closes = frame["open"].to_numpy(), frame["close"].to_numpy()
+    changes = np.flatnonzero(regime[1:] != regime[:-1]) + 1
+    shortest, longest = REGIME_HOURS
+    spells: dict[str, list[tuple[float, int, int]]] = {name: [] for name in REGIMES}
+    # Between two changes, so the spells the range cuts at either end are left out.
+    for a, b in pairwise(changes):
+        if shortest <= b - a <= longest:
+            spells[regime[a]].append((closes[b - 1] / opens[a], int(a), int(b)))
+    missing = [name for name in REGIMES if not spells[name]]
     if missing:
-        raise SystemExit(f"no run of {missing} in the regime source; pick another seed or range")
+        raise SystemExit(f"no spell of {missing} in the regime source; pick another seed or range")
     runs = {}
-    for regime in REGIMES:
-        a, b = best[regime]
-        middle = (a + b) // 2
-        lo = max(a, middle - REGIME_WINDOW // 2)
-        hi = min(b, lo + REGIME_WINDOW)
-        runs[regime] = rows[lo:hi]
-    return {"source": spec, "runs": runs}
+    for name in REGIMES:
+        ranked = sorted(spells[name])
+        _, a, b = ranked[(len(ranked) - 1) // 2]
+        runs[name] = candles(frame.iloc[a:b])
+    return {"source": spec, "hours": REGIME_HOURS, "runs": runs}
 
 
 def seed_paths() -> dict:
@@ -245,6 +251,7 @@ def terminal() -> dict[str, dict[str, str]]:
 def main() -> None:
     sample = {
         "version": mf.__version__,
+        "model_revision": MODEL_REVISION,
         "columns": ["time", "open", "high", "low", "close", "volume", "spread", "regime"],
         "markets": market_charts(),
         "regimes": regime_runs(),
