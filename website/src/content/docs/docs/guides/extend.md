@@ -19,7 +19,7 @@ marketforge info ./data
 
 ```text title="Output"
 Dataset ./data
-  Written by  MarketForge 5.1.0 (model revision 3)
+  Written by  MarketForge 5.1.1 (model revision 3)
   Seed        42
   Range       2024-01-01 00:00 UTC -> 2024-04-01 00:00 UTC
   crypto      3 instrument(s): BTCUSD, ETHUSD, SOLUSD
