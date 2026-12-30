@@ -1,5 +1,27 @@
 # Changelog
 
+## 5.1.1
+
+The pictures of the regimes match their labels. The library is unchanged:
+every seed gives the same candles and labels as 5.1.0.
+
+### Fixed
+- **The "Trend up" picture no longer falls.** The website's and the README's
+  charts were still drawn from 5.0, before 5.1 made the labels honest, and
+  each regime showed 48 hours cut from the middle of its longest spell, which
+  for `trend_up` happened to fall 3%. Each now shows a whole spell, the one
+  with its regime's median return, and says how far it went and for how long:
+  the charts have their own price scales, so a 3% fall looked like a halving.
+- The hero chart, the 32 seeds and the figures quoted from them are those of
+  the current model: buy-and-hold's worst drawdown runs from 12% to 77%.
+- The website's table of regimes described older models: about two trends in three
+  end in their direction (not 70 to 90%), and a crash lasts two to four days
+  (not 13 hours).
+
+### Added
+- A test fails when the published samples were written by another model
+  revision, or when a regime's picture contradicts its label.
+
 ## 5.1.0
 
 Data closer to real markets, measured against them: daily facts of US

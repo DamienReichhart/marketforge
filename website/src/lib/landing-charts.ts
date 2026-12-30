@@ -31,6 +31,15 @@ export function regimeRuns(candles: Candle[]): Run[] {
 
 const r = (v: number) => Math.round(v * 10) / 10;
 
+/**
+ * A run's move from its first open to its last close, as "+2.2%". Every mini
+ * chart has its own price scale, so the chart alone cannot say how far it went.
+ */
+export function move(candles: Candle[]): string {
+	const pct = 100 * (candles[candles.length - 1][4] / candles[0][1] - 1);
+	return `${pct < 0 ? '−' : '+'}${Math.abs(pct).toFixed(1)}%`;
+}
+
 /** A bare candlestick chart: wicks and bodies coloured by direction, no axes. */
 export function miniCandles(candles: Candle[], width = 240, height = 160): string {
 	const hi = Math.max(...candles.map((c) => c[2]));

@@ -44,7 +44,13 @@ npm run dev        # http://localhost:4321/marketforge/
 npm run check      # astro check: what CI type-checks
 ```
 
-The landing page's chart is real output, written by `website/scripts/hero_sample.py`.
+The landing page's and the README's charts are real output. After a change of `MODEL_REVISION`, which makes them out of date (a test fails until they are redrawn), regenerate them from the repository root, then update the figures the README quotes from them:
+
+```bash
+python website/scripts/hero_sample.py
+python website/scripts/landing_samples.py
+python scripts/build_readme_images.py    # needs: pip install fonttools brotli uharfbuzz
+```
 
 ## Releases
 

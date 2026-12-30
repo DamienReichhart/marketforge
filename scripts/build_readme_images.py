@@ -203,8 +203,14 @@ def hero(mode: str) -> str:
     return svg(W, H, "".join(out), title=title)
 
 
+def move(rows: list[list]) -> str:
+    """How far a run went and for how long: each panel has its own price scale."""
+    pct = 100 * (rows[-1][4] / rows[0][1] - 1)
+    return f"{'\u2212' if pct < 0 else '+'}{abs(pct):.1f}% in {len(rows)} hours"
+
+
 def regimes(mode: str) -> str:
-    """The five regimes, in the order of the mark's bands, each with its longest run of BTCUSD."""
+    """The five regimes, in the order of the mark's bands, each with its median spell of BTCUSD."""
     runs = json.loads((SAMPLES / "landing-samples.json").read_text())["regimes"]["runs"]
     c = ui(mode)
     H = 400
@@ -223,12 +229,14 @@ def regimes(mode: str) -> str:
         out.append(f'<rect x="{r(x)}" y="0" width="{r(cw)}" height="6" fill="{fill["fill"]}"/>')
         out.append(label(LABELS[key], x + 20, 48, fill["text"], size=22, weight=650))
         out.append(label(key, x + 20, 76, c["muted"], size=15, kind="mono"))
-        out.append(candles(runs[key], x + 14, 110, cw - 28, H - 140, mode))
+        out.append(label(move(runs[key]), x + 20, 104, c["text"], size=15, weight=500))
+        out.append(candles(runs[key], x + 14, 130, cw - 28, H - 160, mode))
     return svg(
         W,
         H,
         "".join(out),
-        title="The five regimes MarketForge labels, each with a run of BTCUSD candles generated in it",
+        title="The five regimes MarketForge labels, each with a typical spell of BTCUSD: "
+        + ", ".join(f"{LABELS[key].lower()} {move(runs[key])}" for key in REGIMES),
     )
 
 

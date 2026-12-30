@@ -8,7 +8,7 @@ import playgroundDark from '../assets/landing/playground-dark.png';
 import playgroundLight from '../assets/landing/playground-light.png';
 import type { Candle } from '../lib/candle-chart';
 import { REGIME_LABELS } from '../lib/candle-chart';
-import { fan, miniCandles, REGIMES } from '../lib/landing-charts';
+import { fan, miniCandles, move, REGIMES } from '../lib/landing-charts';
 import hero from '../samples/hero-sample.json';
 import samples from '../samples/landing-samples.json';
 
@@ -55,7 +55,7 @@ const hourRuns = (hours: number[]) =>
 		return runs;
 	}, []);
 
-// Stage 2: the longest run of each regime in six months of BTCUSD.
+// Stage 2: a typical spell of each regime of BTCUSD, the one with the median return.
 const runs = samples.regimes.runs as unknown as Record<string, Candle[]>;
 
 // Stage 3: the validation report of the hero sample, line by line.
@@ -170,6 +170,10 @@ const t = samples.terminal;
 						Real data never says which state the market was in. MarketForge writes it next to every candle: a target for
 						supervised learning and an answer key for regime detectors.
 					</p>
+					<p>
+						Each chart is the median spell of its regime, on its own price scale. A label states a tendency: about two
+						trends in three end in their direction.
+					</p>
 					<img class="lp-regimes-mark lp-on-dark" src={`${base}/brand/mark-dark.svg`} alt="The MarketForge mark: five bands, one per regime" width="168" height="168" />
 					<img class="lp-regimes-mark lp-on-light" src={`${base}/brand/mark-light.svg`} alt="The MarketForge mark: five bands, one per regime" width="168" height="168" />
 				</div>
@@ -179,8 +183,9 @@ const t = samples.terminal;
 							<div class="lp-regime-label">
 								<span class="lp-regime-name">{REGIME_LABELS[r]}</span>
 								<code>{r}</code>
+								<span class="lp-regime-move">{move(runs[r])} in {runs[r].length} h</span>
 							</div>
-							<svg class="lp-mini" viewBox="0 0 240 120" preserveAspectRatio="none" role="img" aria-label={`${runs[r].length} hours of BTCUSD in the ${REGIME_LABELS[r].toLowerCase()} regime`} set:html={miniCandles(runs[r], 240, 120)}></svg>
+							<svg class="lp-mini" viewBox="0 0 240 120" preserveAspectRatio="none" role="img" aria-label={`A typical ${REGIME_LABELS[r].toLowerCase()} spell of BTCUSD: ${move(runs[r])} in ${runs[r].length} hours`} set:html={miniCandles(runs[r], 240, 120)}></svg>
 						</li>
 					))}
 				</ol>
