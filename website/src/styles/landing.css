@@ -749,6 +749,11 @@ body {
 	overflow-wrap: anywhere;
 }
 
+.lp-regime-move {
+	font-size: var(--text-xs);
+	font-variant-numeric: tabular-nums;
+}
+
 .lp-mini {
 	width: 100%;
 	height: 100%;
